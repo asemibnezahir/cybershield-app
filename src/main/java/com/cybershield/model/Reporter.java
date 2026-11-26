@@ -2,6 +2,8 @@ package com.cybershield.model;
 
 import com.cybershield.enums.UserRole;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -10,6 +12,7 @@ import java.util.List;
 public class Reporter extends User {
 
     private String organizationName;
+    private final List<Incident> submittedIncidents = new ArrayList<>();
 
     public Reporter() {
         super(UserRole.REPORTER);
@@ -39,11 +42,15 @@ public class Reporter extends User {
     }
 
     /**
-     * Validates domain readiness of a submitted incident without performing persistence.
+     * Validates domain readiness of a submitted incident and records it in this reporter's
+     * in-memory domain collection without performing direct database operations.
      */
     public void submitIncident(Incident incident) {
         if (!hasRole(UserRole.REPORTER)) {
-            throw new IllegalStateException("User does not hold the REPORTER role.");
+            throw new SecurityException("User does not hold the REPORTER role.");
+        }
+        if (!isActive()) {
+            throw new SecurityException("Inactive reporter accounts cannot submit incidents.");
         }
         if (incident == null) {
             throw new IllegalArgumentException("Incident cannot be null.");
@@ -51,13 +58,23 @@ public class Reporter extends User {
         if (incident.getIncidentType() == null || incident.getIncidentType().isBlank()) {
             throw new IllegalArgumentException("Incident type must be defined.");
         }
+        for (int i = 0; i < submittedIncidents.size(); i++) {
+            Incident existing = submittedIncidents.get(i);
+            if (incident.getIncidentId() > 0 && existing.getIncidentId() == incident.getIncidentId()) {
+                submittedIncidents.set(i, incident);
+                return;
+            }
+        }
+        submittedIncidents.add(incident);
     }
 
     /**
-     * Persisted incident queries are handled by IncidentService to respect UI -> Services -> DAO.
+     * Returns an unmodifiable view of incidents submitted in this reporter's domain context.
      */
     public List<Incident> viewOwnIncidents() {
-        throw new UnsupportedOperationException(
-                "Querying persisted incidents requires IncidentService (Model does not access DAO).");
+        if (!hasRole(UserRole.REPORTER)) {
+            throw new SecurityException("User does not hold the REPORTER role.");
+        }
+        return Collections.unmodifiableList(submittedIncidents);
     }
 }

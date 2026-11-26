@@ -2,15 +2,23 @@ package com.cybershield.model;
 
 import com.cybershield.enums.UserRole;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Represents a system administrator with user management and audit oversight responsibilities.
  */
 public class Admin extends SecurityStaff {
 
+    private final List<AuditLog> sessionAuditLogs = new ArrayList<>();
+    private final Map<String, String> systemSettings = new LinkedHashMap<>();
+
     public Admin() {
         super(UserRole.ADMIN);
+        initializeDefaultSettings();
     }
 
     /**
@@ -22,38 +30,76 @@ public class Admin extends SecurityStaff {
                  int staffId, String department) {
         super(personId, fullName, email, contactNumber, username, passwordHash,
                 UserRole.ADMIN, isActive, createdAt, lastLoginAt, staffId, department);
+        initializeDefaultSettings();
     }
 
     /**
-     * User management operations are coordinated by UserService to preserve layered architecture.
+     * Validates active ADMIN authority for user management and records a domain audit entry.
      */
     public void manageUsers() {
-        if (!hasRole(UserRole.ADMIN)) {
-            throw new IllegalStateException("User does not hold the ADMIN role.");
-        }
-        throw new UnsupportedOperationException(
-                "User management operations are handled by UserService (Model does not access DAO).");
+        requireActiveAdmin();
+        sessionAuditLogs.add(new AuditLog(
+                0,
+                getPersonId(),
+                "ADMIN_MANAGE_USERS",
+                "Validated administrator authorization for user management.",
+                LocalDateTime.now()));
     }
 
     /**
-     * System settings management requires service-layer orchestration.
+     * Validates active ADMIN authority, ensures system configuration defaults exist,
+     * and records a domain audit entry without accessing the database.
      */
     public void manageSystemSettings() {
-        if (!hasRole(UserRole.ADMIN)) {
-            throw new IllegalStateException("User does not hold the ADMIN role.");
-        }
-        throw new UnsupportedOperationException(
-                "System settings operations are handled by the Services layer.");
+        requireActiveAdmin();
+        initializeDefaultSettings();
+        sessionAuditLogs.add(new AuditLog(
+                0,
+                getPersonId(),
+                "ADMIN_MANAGE_SETTINGS",
+                "Verified system configuration settings (" + systemSettings.size() + " entries).",
+                LocalDateTime.now()));
     }
 
     /**
-     * Audit log retrieval is handled by AuditService to preserve layered architecture.
+     * Returns an unmodifiable view of domain audit log entries recorded in this admin session.
      */
     public List<AuditLog> viewAuditLogs() {
-        if (!hasRole(UserRole.ADMIN)) {
-            throw new IllegalStateException("User does not hold the ADMIN role.");
+        requireActiveAdmin();
+        return Collections.unmodifiableList(sessionAuditLogs);
+    }
+
+    /**
+     * Synchronizes audit log entries retrieved by AuditService into this admin's domain view.
+     */
+    public void syncAuditLogs(List<AuditLog> logs) {
+        requireActiveAdmin();
+        sessionAuditLogs.clear();
+        if (logs != null) {
+            sessionAuditLogs.addAll(logs);
         }
-        throw new UnsupportedOperationException(
-                "Audit log retrieval is handled by AuditService (Model does not access DAO).");
+    }
+
+    /**
+     * Returns an unmodifiable snapshot of in-memory system settings.
+     */
+    public Map<String, String> getSystemSettingsSnapshot() {
+        requireActiveAdmin();
+        return Collections.unmodifiableMap(systemSettings);
+    }
+
+    private void requireActiveAdmin() {
+        if (!hasRole(UserRole.ADMIN)) {
+            throw new SecurityException("User does not hold the ADMIN role.");
+        }
+        if (!isActive()) {
+            throw new SecurityException("Inactive admin accounts cannot perform administrative actions.");
+        }
+    }
+
+    private void initializeDefaultSettings() {
+        systemSettings.putIfAbsent("risk.threshold.high", "50");
+        systemSettings.putIfAbsent("risk.threshold.critical", "75");
+        systemSettings.putIfAbsent("password.algorithm", "PBKDF2WithHmacSHA256");
     }
 }
