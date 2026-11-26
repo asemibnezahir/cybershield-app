@@ -1,6 +1,7 @@
 package com.cybershield.model;
 
 import com.cybershield.enums.UserRole;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -14,7 +15,19 @@ public class Reporter extends User {
         super(UserRole.REPORTER);
     }
 
-    private String getOrganizationName() {
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping and user creation.
+     */
+    public Reporter(int personId, String fullName, String email, String contactNumber,
+                    String username, String passwordHash, boolean isActive,
+                    LocalDateTime createdAt, LocalDateTime lastLoginAt,
+                    String organizationName) {
+        super(personId, fullName, email, contactNumber, username, passwordHash,
+                UserRole.REPORTER, isActive, createdAt, lastLoginAt);
+        setOrgName(organizationName);
+    }
+
+    public String getOrganizationName() {
         return organizationName;
     }
 

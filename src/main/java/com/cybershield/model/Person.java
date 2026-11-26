@@ -14,7 +14,7 @@ public abstract class Person {
     }
 
     /**
-     * Protected constructor for subclass initialization while keeping fields private.
+     * Protected constructor for subclass and DAO hydration while keeping fields private.
      */
     protected Person(int personId, String fullName, String email, String contactNumber) {
         if (personId < 0) {
@@ -26,11 +26,24 @@ public abstract class Person {
         setContactNumber(contactNumber);
     }
 
-    private int getPersonId() {
+    public int getPersonId() {
         return personId;
     }
 
-    private String getFullName() {
+    /**
+     * Assigns the database-generated ID once to an unpersisted person instance.
+     */
+    public void assignGeneratedId(int personId) {
+        if (personId <= 0) {
+            throw new IllegalArgumentException("Generated person ID must be positive.");
+        }
+        if (this.personId != 0 && this.personId != personId) {
+            throw new IllegalStateException("Person ID is already assigned.");
+        }
+        this.personId = personId;
+    }
+
+    public String getFullName() {
         return fullName;
     }
 
@@ -41,7 +54,7 @@ public abstract class Person {
         this.fullName = name.trim();
     }
 
-    private String getEmail() {
+    public String getEmail() {
         return email;
     }
 
@@ -52,7 +65,7 @@ public abstract class Person {
         this.email = email.trim();
     }
 
-    private String getContactNumber() {
+    public String getContactNumber() {
         return contactNumber;
     }
 

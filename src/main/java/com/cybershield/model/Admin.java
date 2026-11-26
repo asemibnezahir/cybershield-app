@@ -1,6 +1,7 @@
 package com.cybershield.model;
 
 import com.cybershield.enums.UserRole;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -10,6 +11,17 @@ public class Admin extends SecurityStaff {
 
     public Admin() {
         super(UserRole.ADMIN);
+    }
+
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping and admin creation.
+     */
+    public Admin(int personId, String fullName, String email, String contactNumber,
+                 String username, String passwordHash, boolean isActive,
+                 LocalDateTime createdAt, LocalDateTime lastLoginAt,
+                 int staffId, String department) {
+        super(personId, fullName, email, contactNumber, username, passwordHash,
+                UserRole.ADMIN, isActive, createdAt, lastLoginAt, staffId, department);
     }
 
     /**

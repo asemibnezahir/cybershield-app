@@ -26,11 +26,47 @@ public abstract class Incident {
         this.riskScore = 0;
     }
 
-    private int getIncidentId() {
+    /**
+     * Protected hydration constructor for concrete Incident subclasses and DAO mapping.
+     */
+    protected Incident(int incidentId, String title, String description,
+                       IncidentStatus status, Severity severity, LocalDateTime reportedAt,
+                       String sourceAddress, String affectedAsset, int riskScore) {
+        if (incidentId < 0) {
+            throw new IllegalArgumentException("Incident ID cannot be negative.");
+        }
+        if (riskScore < 0 || riskScore > 100) {
+            throw new IllegalArgumentException("Risk score must be between 0 and 100.");
+        }
+        this.incidentId = incidentId;
+        setTitle(title);
+        setDescription(description);
+        this.status = (status != null) ? status : IncidentStatus.OPEN;
+        this.severity = (severity != null) ? severity : Severity.LOW;
+        this.reportedAt = (reportedAt != null) ? reportedAt : LocalDateTime.now();
+        this.sourceAddress = (sourceAddress != null) ? sourceAddress.trim() : null;
+        this.affectedAsset = (affectedAsset != null) ? affectedAsset.trim() : null;
+        this.riskScore = riskScore;
+    }
+
+    public int getIncidentId() {
         return incidentId;
     }
 
-    private String getTitle() {
+    /**
+     * Assigns the database-generated ID once to an unpersisted incident instance.
+     */
+    public void assignGeneratedId(int incidentId) {
+        if (incidentId <= 0) {
+            throw new IllegalArgumentException("Generated incident ID must be positive.");
+        }
+        if (this.incidentId != 0 && this.incidentId != incidentId) {
+            throw new IllegalStateException("Incident ID is already assigned.");
+        }
+        this.incidentId = incidentId;
+    }
+
+    public String getTitle() {
         return title;
     }
 
@@ -41,7 +77,7 @@ public abstract class Incident {
         this.title = title.trim();
     }
 
-    private String getDescription() {
+    public String getDescription() {
         return description;
     }
 
@@ -52,27 +88,27 @@ public abstract class Incident {
         this.description = description.trim();
     }
 
-    private IncidentStatus getStatus() {
+    public IncidentStatus getStatus() {
         return status;
     }
 
-    private Severity getSeverity() {
+    public Severity getSeverity() {
         return severity;
     }
 
-    private LocalDateTime getReportedAt() {
+    public LocalDateTime getReportedAt() {
         return reportedAt;
     }
 
-    private String getSourceAddress() {
+    public String getSourceAddress() {
         return sourceAddress;
     }
 
-    private String getAffectedAsset() {
+    public String getAffectedAsset() {
         return affectedAsset;
     }
 
-    private int getRiskScore() {
+    public int getRiskScore() {
         return riskScore;
     }
 
@@ -87,6 +123,16 @@ public abstract class Incident {
             throw new IllegalStateException("Closed incidents cannot transition back to an active status.");
         }
         this.status = status;
+    }
+
+    /**
+     * Updates the evaluated severity level of this incident.
+     */
+    public void updateSeverity(Severity severity) {
+        if (severity == null) {
+            throw new IllegalArgumentException("Severity cannot be null.");
+        }
+        this.severity = severity;
     }
 
     /**

@@ -30,19 +30,30 @@ public abstract class User extends Person {
     }
 
     /**
-     * Protected constructor for full subclass initialization while keeping fields private.
+     * Protected constructor for subclass initialization while keeping fields private.
      */
     protected User(int personId, String fullName, String email, String contactNumber,
                    String username, String passwordHash, UserRole role) {
+        this(personId, fullName, email, contactNumber, username, passwordHash, role,
+                true, LocalDateTime.now(), null);
+    }
+
+    /**
+     * Protected hydration constructor for reconstructing persisted User instances in DAOs.
+     */
+    protected User(int personId, String fullName, String email, String contactNumber,
+                   String username, String passwordHash, UserRole role,
+                   boolean isActive, LocalDateTime createdAt, LocalDateTime lastLoginAt) {
         super(personId, fullName, email, contactNumber);
         setUsername(username);
         setPasswordHash(passwordHash);
         setRole(role);
-        this.isActive = true;
-        this.createdAt = LocalDateTime.now();
+        this.isActive = isActive;
+        this.createdAt = (createdAt != null) ? createdAt : LocalDateTime.now();
+        this.lastLoginAt = lastLoginAt;
     }
 
-    private String getUsername() {
+    public String getUsername() {
         return username;
     }
 
@@ -53,7 +64,7 @@ public abstract class User extends Person {
         this.username = username.trim();
     }
 
-    private String getPasswordHash() {
+    public String getPasswordHash() {
         return passwordHash;
     }
 
@@ -64,7 +75,7 @@ public abstract class User extends Person {
         this.passwordHash = hash;
     }
 
-    private UserRole getRole() {
+    public UserRole getRole() {
         return role;
     }
 
@@ -75,20 +86,27 @@ public abstract class User extends Person {
         this.role = role;
     }
 
-    private boolean isActive() {
+    public boolean isActive() {
         return isActive;
     }
 
-    private LocalDateTime getCreatedAt() {
+    public LocalDateTime getCreatedAt() {
         return createdAt;
     }
 
-    private LocalDateTime getLastLoginAt() {
+    public LocalDateTime getLastLoginAt() {
         return lastLoginAt;
     }
 
     private void setLastLoginAt(LocalDateTime time) {
         this.lastLoginAt = time;
+    }
+
+    /**
+     * Records a login timestamp on the user entity.
+     */
+    public void recordLogin(LocalDateTime time) {
+        setLastLoginAt(time != null ? time : LocalDateTime.now());
     }
 
     /**

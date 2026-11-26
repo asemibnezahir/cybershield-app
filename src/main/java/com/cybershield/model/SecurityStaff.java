@@ -1,6 +1,7 @@
 package com.cybershield.model;
 
 import com.cybershield.enums.UserRole;
+import java.time.LocalDateTime;
 
 /**
  * Abstract base class for internal security personnel (Admin and SecurityAnalyst).
@@ -24,7 +25,19 @@ public abstract class SecurityStaff extends User {
     protected SecurityStaff(int personId, String fullName, String email, String contactNumber,
                             String username, String passwordHash, UserRole role,
                             int staffId, String department) {
-        super(personId, fullName, email, contactNumber, username, passwordHash, role);
+        this(personId, fullName, email, contactNumber, username, passwordHash, role,
+                true, LocalDateTime.now(), null, staffId, department);
+    }
+
+    /**
+     * Protected hydration constructor for reconstructing persisted SecurityStaff instances.
+     */
+    protected SecurityStaff(int personId, String fullName, String email, String contactNumber,
+                            String username, String passwordHash, UserRole role,
+                            boolean isActive, LocalDateTime createdAt, LocalDateTime lastLoginAt,
+                            int staffId, String department) {
+        super(personId, fullName, email, contactNumber, username, passwordHash, role,
+                isActive, createdAt, lastLoginAt);
         if (staffId < 0) {
             throw new IllegalArgumentException("Staff ID cannot be negative.");
         }
@@ -32,11 +45,11 @@ public abstract class SecurityStaff extends User {
         setDept(department);
     }
 
-    private int getStaffId() {
+    public int getStaffId() {
         return staffId;
     }
 
-    private String getDepartment() {
+    public String getDepartment() {
         return department;
     }
 

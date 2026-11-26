@@ -1,5 +1,9 @@
 package com.cybershield.model;
 
+import com.cybershield.enums.IncidentStatus;
+import com.cybershield.enums.Severity;
+import java.time.LocalDateTime;
+
 /**
  * Represents an unauthorized access cybersecurity incident.
  */
@@ -13,12 +17,30 @@ public class UnauthorizedAccessIncident extends Incident {
         super();
     }
 
-    private String getAccessType() {
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping and incident creation.
+     */
+    public UnauthorizedAccessIncident(int incidentId, String title, String description,
+                                      IncidentStatus status, Severity severity, LocalDateTime reportedAt,
+                                      String sourceAddress, String affectedAsset, int riskScore,
+                                      String accessType, String targetResource, String attemptedBy) {
+        super(incidentId, title, description, status, severity, reportedAt,
+                sourceAddress, affectedAsset, riskScore);
+        this.accessType = (accessType != null) ? accessType.trim() : null;
+        this.targetResource = (targetResource != null) ? targetResource.trim() : null;
+        this.attemptedBy = (attemptedBy != null) ? attemptedBy.trim() : null;
+    }
+
+    public String getAccessType() {
         return accessType;
     }
 
-    private String getTargetResource() {
+    public String getTargetResource() {
         return targetResource;
+    }
+
+    public String getAttemptedBy() {
+        return attemptedBy;
     }
 
     /**

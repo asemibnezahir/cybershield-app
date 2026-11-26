@@ -21,12 +21,69 @@ public class Investigation {
         this.notes = "";
     }
 
-    private String getFindings() {
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping and investigation creation.
+     */
+    public Investigation(int investigationId, int incidentId, int analystId,
+                         String findings, String notes,
+                         LocalDateTime startedAt, LocalDateTime completedAt) {
+        if (investigationId < 0) {
+            throw new IllegalArgumentException("Investigation ID cannot be negative.");
+        }
+        if (incidentId <= 0) {
+            throw new IllegalArgumentException("Incident ID must be positive.");
+        }
+        if (analystId <= 0) {
+            throw new IllegalArgumentException("Analyst ID must be positive.");
+        }
+        this.investigationId = investigationId;
+        this.incidentId = incidentId;
+        this.analystId = analystId;
+        this.findings = (findings != null) ? findings : "";
+        this.notes = (notes != null) ? notes : "";
+        this.startedAt = (startedAt != null) ? startedAt : LocalDateTime.now();
+        this.completedAt = completedAt;
+    }
+
+    public int getInvestigationId() {
+        return investigationId;
+    }
+
+    /**
+     * Assigns the database-generated ID once to an unpersisted investigation instance.
+     */
+    public void assignGeneratedId(int investigationId) {
+        if (investigationId <= 0) {
+            throw new IllegalArgumentException("Generated investigation ID must be positive.");
+        }
+        if (this.investigationId != 0 && this.investigationId != investigationId) {
+            throw new IllegalStateException("Investigation ID is already assigned.");
+        }
+        this.investigationId = investigationId;
+    }
+
+    public int getIncidentId() {
+        return incidentId;
+    }
+
+    public int getAnalystId() {
+        return analystId;
+    }
+
+    public String getFindings() {
         return findings;
     }
 
-    private String getNotes() {
+    public String getNotes() {
         return notes;
+    }
+
+    public LocalDateTime getStartedAt() {
+        return startedAt;
+    }
+
+    public LocalDateTime getCompletedAt() {
+        return completedAt;
     }
 
     /**

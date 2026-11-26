@@ -2,6 +2,7 @@ package com.cybershield.model;
 
 import com.cybershield.enums.IncidentStatus;
 import com.cybershield.enums.UserRole;
+import java.time.LocalDateTime;
 
 /**
  * Represents a security analyst responsible for analyzing and updating incidents.
@@ -12,6 +13,17 @@ public class SecurityAnalyst extends SecurityStaff {
                            String username, String passwordHash, int staffId, String department) {
         super(personId, fullName, email, contactNumber, username, passwordHash,
                 UserRole.SECURITY_ANALYST, staffId, department);
+    }
+
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping.
+     */
+    public SecurityAnalyst(int personId, String fullName, String email, String contactNumber,
+                           String username, String passwordHash, boolean isActive,
+                           LocalDateTime createdAt, LocalDateTime lastLoginAt,
+                           int staffId, String department) {
+        super(personId, fullName, email, contactNumber, username, passwordHash,
+                UserRole.SECURITY_ANALYST, isActive, createdAt, lastLoginAt, staffId, department);
     }
 
     /**

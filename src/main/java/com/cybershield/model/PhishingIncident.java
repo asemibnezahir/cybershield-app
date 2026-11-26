@@ -1,5 +1,9 @@
 package com.cybershield.model;
 
+import com.cybershield.enums.IncidentStatus;
+import com.cybershield.enums.Severity;
+import java.time.LocalDateTime;
+
 /**
  * Represents a phishing cybersecurity incident.
  */
@@ -13,12 +17,30 @@ public class PhishingIncident extends Incident {
         super();
     }
 
-    private String getSenderEmail() {
+    /**
+     * Controlled hydration constructor for DAO ResultSet mapping and incident creation.
+     */
+    public PhishingIncident(int incidentId, String title, String description,
+                            IncidentStatus status, Severity severity, LocalDateTime reportedAt,
+                            String sourceAddress, String affectedAsset, int riskScore,
+                            String senderEmail, String suspiciousUrl, String emailSubject) {
+        super(incidentId, title, description, status, severity, reportedAt,
+                sourceAddress, affectedAsset, riskScore);
+        this.senderEmail = (senderEmail != null) ? senderEmail.trim() : null;
+        this.suspiciousUrl = (suspiciousUrl != null) ? suspiciousUrl.trim() : null;
+        this.emailSubject = (emailSubject != null) ? emailSubject.trim() : null;
+    }
+
+    public String getSenderEmail() {
         return senderEmail;
     }
 
-    private String getSuspiciousUrl() {
+    public String getSuspiciousUrl() {
         return suspiciousUrl;
+    }
+
+    public String getEmailSubject() {
+        return emailSubject;
     }
 
     /**
