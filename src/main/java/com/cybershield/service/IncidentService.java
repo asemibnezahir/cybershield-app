@@ -111,6 +111,9 @@ public class IncidentService {
         if (existing == null) {
             throw new IllegalArgumentException("Incident ID " + incident.getIncidentId() + " does not exist.");
         }
+        if (existing.getStatus() == IncidentStatus.CLOSED && incident.getStatus() != IncidentStatus.CLOSED) {
+            throw new IllegalStateException("Closed incidents cannot transition back to an active status.");
+        }
 
         int score = riskAnalyzer.calculateRiskScore(incident);
         Severity severity = riskAnalyzer.determineSeverity(score);
