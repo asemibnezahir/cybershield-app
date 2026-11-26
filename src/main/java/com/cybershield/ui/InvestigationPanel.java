@@ -6,10 +6,10 @@ import com.cybershield.model.User;
 import com.cybershield.service.InvestigationService;
 import com.cybershield.service.UserService;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -80,63 +80,104 @@ public class InvestigationPanel extends JPanel {
      * Builds the investigation workspace with list view, findings/notes editor, and controls.
      */
     public void initializeUI() {
-        setLayout(new BorderLayout(0, 14));
-        setBackground(LoginFrame.BG_PRIMARY);
-        setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
+        setLayout(new BorderLayout(0, 10));
+        setBackground(ThemeManager.BACKGROUND);
+        setBorder(BorderFactory.createEmptyBorder(14, 20, 14, 20));
 
-        // Top controls
-        JPanel topWrapper = new JPanel(new BorderLayout(0, 10));
+        // Top controls: title + single aligned horizontal glass control row
+        JPanel topWrapper = new JPanel(new BorderLayout(0, 8));
         topWrapper.setOpaque(false);
 
         JLabel title = new JLabel("Incident Investigations");
-        title.setFont(LoginFrame.FONT_TITLE);
-        title.setForeground(LoginFrame.TEXT_PRIMARY);
+        ThemeManager.styleTitleLabel(title);
         topWrapper.add(title, BorderLayout.NORTH);
 
-        JPanel controlBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        controlBar.setBackground(LoginFrame.BG_SECONDARY);
-        controlBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LoginFrame.BORDER_COLOR),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+        JPanel controlBar = ThemeManager.createToolbarPanel();
+        controlBar.setLayout(new GridBagLayout());
+        controlBar.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
-        LoginFrame.styleTextField(incidentIdField);
+        ThemeManager.styleTextField(incidentIdField);
+        incidentIdField.setColumns(4);
+        incidentIdField.setMinimumSize(new Dimension(50, 30));
+        incidentIdField.setPreferredSize(new Dimension(68, 32));
 
         analystCombo = new JComboBox<>();
-        LoginFrame.styleComboBox(analystCombo);
+        ThemeManager.styleComboBox(analystCombo);
+        analystCombo.setMinimumSize(new Dimension(95, 30));
+        analystCombo.setPreferredSize(new Dimension(170, 32));
 
         JButton loadBtn = new JButton("Load by Incident ID");
-        LoginFrame.styleSecondaryButton(loadBtn);
+        ThemeManager.styleSecondaryButton(loadBtn);
+        ThemeManager.compactToolbarButton(loadBtn);
         loadBtn.addActionListener(e -> loadInvestigation());
 
         JButton startBtn = new JButton("Start Investigation");
-        LoginFrame.stylePrimaryButton(startBtn);
+        ThemeManager.stylePrimaryButton(startBtn);
+        ThemeManager.compactToolbarButton(startBtn);
         startBtn.addActionListener(e -> startInvestigation());
 
         JButton reportBtn = new JButton("Analysis Report");
-        LoginFrame.styleAccentOutlineButton(reportBtn);
+        ThemeManager.styleGhostButton(reportBtn);
+        ThemeManager.compactToolbarButton(reportBtn);
         reportBtn.addActionListener(e -> showAnalysisReport());
 
         JButton refreshBtn = new JButton("Refresh List");
-        LoginFrame.styleSecondaryButton(refreshBtn);
+        ThemeManager.styleSecondaryButton(refreshBtn);
+        ThemeManager.compactToolbarButton(refreshBtn);
         refreshBtn.addActionListener(e -> refreshInvestigationTable());
 
-        controlBar.add(LoginFrame.createFieldLabel("Incident ID:"));
-        controlBar.add(incidentIdField);
-        controlBar.add(loadBtn);
-        controlBar.add(LoginFrame.createFieldLabel("Analyst:"));
-        controlBar.add(analystCombo);
-        controlBar.add(startBtn);
-        controlBar.add(reportBtn);
-        controlBar.add(refreshBtn);
+        GridBagConstraints barGbc = new GridBagConstraints();
+        barGbc.gridy = 0;
+        barGbc.anchor = GridBagConstraints.CENTER;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+
+        barGbc.gridx = 0;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        controlBar.add(ThemeManager.createFieldLabel("Incident ID:"), barGbc);
+
+        barGbc.gridx = 1;
+        barGbc.fill = GridBagConstraints.HORIZONTAL;
+        barGbc.weightx = 0.15;
+        controlBar.add(incidentIdField, barGbc);
+
+        barGbc.gridx = 2;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        barGbc.insets = new Insets(0, 0, 0, 8);
+        controlBar.add(loadBtn, barGbc);
+
+        barGbc.gridx = 3;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        controlBar.add(ThemeManager.createFieldLabel("Analyst:"), barGbc);
+
+        barGbc.gridx = 4;
+        barGbc.fill = GridBagConstraints.HORIZONTAL;
+        barGbc.weightx = 0.85;
+        controlBar.add(analystCombo, barGbc);
+
+        barGbc.gridx = 5;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        controlBar.add(startBtn, barGbc);
+
+        barGbc.gridx = 6;
+        controlBar.add(reportBtn, barGbc);
+
+        barGbc.gridx = 7;
+        barGbc.insets = new Insets(0, 0, 0, 0);
+        controlBar.add(refreshBtn, barGbc);
+
         topWrapper.add(controlBar, BorderLayout.SOUTH);
         add(topWrapper, BorderLayout.NORTH);
 
-        // Center: table on top, workspace below
-        JPanel centerPanel = new JPanel(new GridLayout(2, 1, 0, 12));
+        // Center: proportional table above, Investigation Details glass editor below
+        JPanel centerPanel = new JPanel(new GridBagLayout());
         centerPanel.setOpaque(false);
 
         tableModel = new DefaultTableModel(
-                new Object[] { "Inv ID", "Incident ID", "Analyst ID", "Started At", "Completed At", "Findings" }, 0) {
+                new Object[] { "Inv ID", "Incident ID", "Analyst ID", "Status", "Started At", "Completed At", "Findings" },
+                0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -144,7 +185,7 @@ public class InvestigationPanel extends JPanel {
         };
         investigationTable = new JTable(tableModel);
         investigationTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        LoginFrame.styleTable(investigationTable);
+        ThemeManager.styleTable(investigationTable);
         investigationTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 int row = investigationTable.getSelectedRow();
@@ -153,18 +194,29 @@ public class InvestigationPanel extends JPanel {
                 }
             }
         });
-        centerPanel.add(LoginFrame.createDarkScrollPane(investigationTable));
+        JScrollPane tableScroll = ThemeManager.createDarkScrollPane(investigationTable);
+        tableScroll.setMinimumSize(new Dimension(0, 120));
+        tableScroll.setPreferredSize(new Dimension(0, 180));
 
-        // Detail/editor card
-        JPanel editorCard = LoginFrame.createCardPanel();
+        GridBagConstraints centerGbc = new GridBagConstraints();
+        centerGbc.gridx = 0;
+        centerGbc.gridy = 0;
+        centerGbc.weightx = 1.0;
+        centerGbc.weighty = 0.35;
+        centerGbc.fill = GridBagConstraints.BOTH;
+        centerGbc.insets = new Insets(0, 0, 10, 0);
+        centerPanel.add(tableScroll, centerGbc);
+
+        // Detail/editor glass card
+        JPanel editorCard = ThemeManager.createGlassCard();
         editorCard.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
         gbc.fill = GridBagConstraints.BOTH;
 
         statusInfoLabel = new JLabel("Select an investigation or enter an Incident ID.");
-        statusInfoLabel.setFont(LoginFrame.FONT_BOLD);
-        statusInfoLabel.setForeground(LoginFrame.ACCENT_CYAN);
+        statusInfoLabel.setFont(ThemeManager.FONT_BOLD);
+        statusInfoLabel.setForeground(ThemeManager.PRIMARY_GREEN);
         gbc.gridx = 0;
         gbc.gridy = 0;
         gbc.gridwidth = 2;
@@ -172,44 +224,47 @@ public class InvestigationPanel extends JPanel {
         gbc.weighty = 0.0;
         editorCard.add(statusInfoLabel, gbc);
 
-        LoginFrame.styleTextArea(findingsArea);
+        ThemeManager.styleTextArea(findingsArea);
         notesHistoryArea = new JTextArea(5, 30);
         notesHistoryArea.setEditable(false);
-        LoginFrame.styleTextArea(notesHistoryArea);
+        ThemeManager.styleTextArea(notesHistoryArea);
 
         gbc.gridwidth = 1;
         gbc.gridy = 1;
         gbc.gridx = 0;
         gbc.weightx = 0.5;
         gbc.weighty = 0.0;
-        editorCard.add(LoginFrame.createFieldLabel("Investigation Findings"), gbc);
+        editorCard.add(ThemeManager.createFieldLabel("Investigation Findings"), gbc);
         gbc.gridx = 1;
-        editorCard.add(LoginFrame.createFieldLabel("Investigation Notes"), gbc);
+        editorCard.add(ThemeManager.createFieldLabel("Investigation Notes"), gbc);
 
         gbc.gridy = 2;
         gbc.gridx = 0;
         gbc.weighty = 1.0;
-        editorCard.add(LoginFrame.createDarkScrollPane(findingsArea), gbc);
+        editorCard.add(ThemeManager.createDarkScrollPane(findingsArea), gbc);
         gbc.gridx = 1;
-        editorCard.add(LoginFrame.createDarkScrollPane(notesHistoryArea), gbc);
+        editorCard.add(ThemeManager.createDarkScrollPane(notesHistoryArea), gbc);
 
         noteInputField = new JTextField(24);
-        LoginFrame.styleTextField(noteInputField);
+        ThemeManager.styleTextField(noteInputField);
         gbc.gridy = 3;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
         gbc.weighty = 0.0;
         JPanel noteRow = new JPanel(new BorderLayout(8, 0));
         noteRow.setOpaque(false);
-        noteRow.add(LoginFrame.createFieldLabel("New Note:"), BorderLayout.WEST);
+        noteRow.add(ThemeManager.createFieldLabel("New Note:"), BorderLayout.WEST);
         noteRow.add(noteInputField, BorderLayout.CENTER);
         JButton addNoteBtn = new JButton("Add Note");
-        LoginFrame.styleSecondaryButton(addNoteBtn);
+        ThemeManager.styleSecondaryButton(addNoteBtn);
         addNoteBtn.addActionListener(e -> handleAddNote());
         noteRow.add(addNoteBtn, BorderLayout.EAST);
         editorCard.add(noteRow, gbc);
 
-        centerPanel.add(editorCard);
+        centerGbc.gridy = 1;
+        centerGbc.weighty = 0.65;
+        centerGbc.insets = new Insets(0, 0, 0, 0);
+        centerPanel.add(editorCard, centerGbc);
         add(centerPanel, BorderLayout.CENTER);
 
         // Footer actions
@@ -217,15 +272,15 @@ public class InvestigationPanel extends JPanel {
         footer.setOpaque(false);
 
         JButton clearBtn = new JButton("Clear");
-        LoginFrame.styleSecondaryButton(clearBtn);
+        ThemeManager.styleSecondaryButton(clearBtn);
         clearBtn.addActionListener(e -> clearFields());
 
         JButton saveFindingsBtn = new JButton("Save Findings");
-        LoginFrame.stylePrimaryButton(saveFindingsBtn);
+        ThemeManager.styleGhostButton(saveFindingsBtn);
         saveFindingsBtn.addActionListener(e -> addFinding());
 
         JButton completeBtn = new JButton("Complete Investigation");
-        LoginFrame.styleSuccessButton(completeBtn);
+        ThemeManager.stylePrimaryButton(completeBtn);
         completeBtn.addActionListener(e -> completeInvestigation());
 
         footer.add(clearBtn);
@@ -343,7 +398,7 @@ public class InvestigationPanel extends JPanel {
                 currentInvestigation = null;
                 findingsArea.setText("");
                 notesHistoryArea.setText("");
-                statusInfoLabel.setForeground(LoginFrame.WARNING_AMBER);
+                statusInfoLabel.setForeground(ThemeManager.WARNING);
                 statusInfoLabel.setText("No investigation exists yet for Incident #" + incidentId);
                 return;
             }
@@ -376,7 +431,7 @@ public class InvestigationPanel extends JPanel {
         notesHistoryArea.setText("");
         noteInputField.setText("");
         investigationTable.clearSelection();
-        statusInfoLabel.setForeground(LoginFrame.ACCENT_CYAN);
+        statusInfoLabel.setForeground(ThemeManager.PRIMARY_GREEN);
         statusInfoLabel.setText("Select an investigation or enter an Incident ID.");
     }
 
@@ -393,12 +448,14 @@ public class InvestigationPanel extends JPanel {
                 if (findingsPreview.length() > 50) {
                     findingsPreview = findingsPreview.substring(0, 47) + "...";
                 }
+                boolean isCompleted = inv.getCompletedAt() != null;
                 tableModel.addRow(new Object[] {
                         inv.getInvestigationId(),
                         inv.getIncidentId(),
                         inv.getAnalystId(),
+                        isCompleted ? "COMPLETED" : "IN PROGRESS",
                         inv.getStartedAt() != null ? inv.getStartedAt().format(TIME_FMT) : "-",
-                        inv.getCompletedAt() != null ? inv.getCompletedAt().format(TIME_FMT) : "In Progress",
+                        isCompleted ? inv.getCompletedAt().format(TIME_FMT) : "-",
                         findingsPreview
                 });
             }
@@ -439,8 +496,8 @@ public class InvestigationPanel extends JPanel {
             String report = investigationService.generateAnalysisReport(currentUser, incidentId);
             JTextArea reportArea = new JTextArea(report, 18, 52);
             reportArea.setEditable(false);
-            LoginFrame.styleTextArea(reportArea);
-            JScrollPane scroll = LoginFrame.createDarkScrollPane(reportArea);
+            ThemeManager.styleTextArea(reportArea);
+            JScrollPane scroll = ThemeManager.createDarkScrollPane(reportArea);
             JOptionPane.showMessageDialog(this, scroll, "Threat Analysis Report — Incident #" + incidentId,
                     JOptionPane.PLAIN_MESSAGE);
         } catch (RuntimeException ex) {
@@ -477,12 +534,12 @@ public class InvestigationPanel extends JPanel {
         findingsArea.setText(inv.getFindings() != null ? inv.getFindings() : "");
         notesHistoryArea.setText(inv.getNotes() != null ? inv.getNotes() : "");
         if (inv.getCompletedAt() != null) {
-            statusInfoLabel.setForeground(LoginFrame.SUCCESS_GREEN);
+            statusInfoLabel.setForeground(ThemeManager.PRIMARY_GREEN);
             statusInfoLabel.setText("Investigation #" + inv.getInvestigationId()
                     + " (Incident #" + inv.getIncidentId() + ") — COMPLETED at "
                     + inv.getCompletedAt().format(TIME_FMT));
         } else {
-            statusInfoLabel.setForeground(LoginFrame.ACCENT_CYAN);
+            statusInfoLabel.setForeground(ThemeManager.WARNING);
             statusInfoLabel.setText("Investigation #" + inv.getInvestigationId()
                     + " (Incident #" + inv.getIncidentId() + ") — IN PROGRESS");
         }
@@ -532,6 +589,10 @@ public class InvestigationPanel extends JPanel {
 
     Investigation getCurrentInvestigation() {
         return currentInvestigation;
+    }
+
+    JTable getInvestigationTable() {
+        return investigationTable;
     }
 
     void setDialogsEnabled(boolean enabled) {

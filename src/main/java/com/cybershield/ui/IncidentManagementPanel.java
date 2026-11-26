@@ -11,6 +11,7 @@ import com.cybershield.model.User;
 import com.cybershield.service.IncidentService;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -39,6 +40,8 @@ import javax.swing.table.DefaultTableModel;
  */
 public class IncidentManagementPanel extends JPanel {
 
+    static final String SEARCH_BY_TITLE = "Title";
+    static final String SEARCH_BY_INCIDENT_ID = "Incident ID";
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final IncidentService incidentService;
@@ -49,11 +52,14 @@ public class IncidentManagementPanel extends JPanel {
     private final Runnable onDataChanged;
 
     private DefaultTableModel tableModel;
+    private JComboBox<String> searchByCombo;
     private JComboBox<String> severityFilterCombo;
     private JComboBox<String> statusFilterCombo;
     private JButton updateButton;
     private List<Incident> displayedIncidents = new ArrayList<>();
     private boolean updatingFilters;
+    private boolean dialogsEnabled = true;
+    private String lastValidationMessage = "";
 
     /**
      * Parameterless constructor preserving UML signature.
@@ -82,32 +88,47 @@ public class IncidentManagementPanel extends JPanel {
      */
     public void initializeUI() {
         setLayout(new BorderLayout(0, 14));
-        setBackground(LoginFrame.BG_PRIMARY);
+        setBackground(ThemeManager.BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
 
         JPanel topPanel = new JPanel(new BorderLayout(0, 10));
         topPanel.setOpaque(false);
 
+        JPanel hdrGroup = new JPanel(new BorderLayout(0, 4));
+        hdrGroup.setOpaque(false);
         JLabel title = new JLabel("Incident Management");
-        title.setFont(LoginFrame.FONT_TITLE);
-        title.setForeground(LoginFrame.TEXT_PRIMARY);
-        topPanel.add(title, BorderLayout.NORTH);
+        ThemeManager.styleTitleLabel(title);
+        JLabel subtitle = new JLabel(
+                "Search by Title or Incident ID, filter by threat severity and status, and manage case records.");
+        ThemeManager.styleSubtitleLabel(subtitle);
+        hdrGroup.add(title, BorderLayout.NORTH);
+        hdrGroup.add(subtitle, BorderLayout.SOUTH);
+        topPanel.add(hdrGroup, BorderLayout.NORTH);
 
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        toolbar.setBackground(LoginFrame.BG_SECONDARY);
-        toolbar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LoginFrame.BORDER_COLOR),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+        JPanel toolbar = ThemeManager.createToolbarPanel();
+        toolbar.setLayout(new GridBagLayout());
+        toolbar.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 
-        LoginFrame.styleTextField(searchField);
+        ThemeManager.styleTextField(searchField);
+        searchField.setColumns(10);
+        searchField.setMinimumSize(new Dimension(95, 30));
+        searchField.setPreferredSize(new Dimension(145, 32));
         searchField.addActionListener(e -> searchIncident());
 
+        searchByCombo = new JComboBox<>(new String[] { SEARCH_BY_TITLE, SEARCH_BY_INCIDENT_ID });
+        ThemeManager.styleComboBox(searchByCombo);
+        searchByCombo.setMinimumSize(new Dimension(96, 30));
+        searchByCombo.setPreferredSize(new Dimension(110, 32));
+
         JButton searchBtn = new JButton("Search");
-        LoginFrame.stylePrimaryButton(searchBtn);
+        ThemeManager.stylePrimaryButton(searchBtn);
+        ThemeManager.compactToolbarButton(searchBtn);
         searchBtn.addActionListener(e -> searchIncident());
 
         severityFilterCombo = new JComboBox<>(new String[] { "ALL", "LOW", "MEDIUM", "HIGH", "CRITICAL" });
-        LoginFrame.styleComboBox(severityFilterCombo);
+        ThemeManager.styleComboBox(severityFilterCombo);
+        severityFilterCombo.setMinimumSize(new Dimension(88, 30));
+        severityFilterCombo.setPreferredSize(new Dimension(100, 32));
         severityFilterCombo.addActionListener(e -> {
             if (!updatingFilters) {
                 filterBySeverity();
@@ -115,7 +136,9 @@ public class IncidentManagementPanel extends JPanel {
         });
 
         statusFilterCombo = new JComboBox<>(new String[] { "ALL", "OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED" });
-        LoginFrame.styleComboBox(statusFilterCombo);
+        ThemeManager.styleComboBox(statusFilterCombo);
+        statusFilterCombo.setMinimumSize(new Dimension(102, 30));
+        statusFilterCombo.setPreferredSize(new Dimension(118, 32));
         statusFilterCombo.addActionListener(e -> {
             if (!updatingFilters) {
                 filterByStatus();
@@ -123,20 +146,63 @@ public class IncidentManagementPanel extends JPanel {
         });
 
         JButton clearBtn = new JButton("Reset");
-        LoginFrame.styleSecondaryButton(clearBtn);
+        ThemeManager.styleSecondaryButton(clearBtn);
+        ThemeManager.compactToolbarButton(clearBtn);
         clearBtn.addActionListener(e -> {
             clearFields();
             loadIncidents();
         });
 
-        toolbar.add(LoginFrame.createFieldLabel("Search:"));
-        toolbar.add(searchField);
-        toolbar.add(searchBtn);
-        toolbar.add(LoginFrame.createFieldLabel("Severity:"));
-        toolbar.add(severityFilterCombo);
-        toolbar.add(LoginFrame.createFieldLabel("Status:"));
-        toolbar.add(statusFilterCombo);
-        toolbar.add(clearBtn);
+        GridBagConstraints barGbc = new GridBagConstraints();
+        barGbc.gridy = 0;
+        barGbc.anchor = GridBagConstraints.CENTER;
+
+        barGbc.gridx = 0;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        toolbar.add(ThemeManager.createFieldLabel("Search:"), barGbc);
+
+        barGbc.gridx = 1;
+        barGbc.fill = GridBagConstraints.HORIZONTAL;
+        barGbc.weightx = 1.0;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(searchField, barGbc);
+
+        barGbc.gridx = 2;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        toolbar.add(ThemeManager.createFieldLabel("Search By:"), barGbc);
+
+        barGbc.gridx = 3;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(searchByCombo, barGbc);
+
+        barGbc.gridx = 4;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        toolbar.add(searchBtn, barGbc);
+
+        barGbc.gridx = 5;
+        barGbc.insets = new Insets(0, 0, 0, 8);
+        toolbar.add(clearBtn, barGbc);
+
+        barGbc.gridx = 6;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        toolbar.add(ThemeManager.createFieldLabel("Severity:"), barGbc);
+
+        barGbc.gridx = 7;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(severityFilterCombo, barGbc);
+
+        barGbc.gridx = 8;
+        barGbc.insets = new Insets(0, 0, 0, 5);
+        toolbar.add(ThemeManager.createFieldLabel("Status:"), barGbc);
+
+        barGbc.gridx = 9;
+        barGbc.insets = new Insets(0, 0, 0, 0);
+        toolbar.add(statusFilterCombo, barGbc);
+
         topPanel.add(toolbar, BorderLayout.SOUTH);
         add(topPanel, BorderLayout.NORTH);
 
@@ -150,27 +216,27 @@ public class IncidentManagementPanel extends JPanel {
         };
         incidentTable.setModel(tableModel);
         incidentTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        LoginFrame.styleTable(incidentTable);
+        ThemeManager.styleTable(incidentTable);
         incidentTable.getColumnModel().getColumn(4).setCellRenderer(new SeverityCellRenderer());
 
-        add(LoginFrame.createDarkScrollPane(incidentTable), BorderLayout.CENTER);
+        add(ThemeManager.createDarkScrollPane(incidentTable), BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setOpaque(false);
 
         JButton viewBtn = new JButton("View Details");
-        LoginFrame.styleSecondaryButton(viewBtn);
+        ThemeManager.styleSecondaryButton(viewBtn);
         viewBtn.addActionListener(e -> viewIncident());
 
         updateButton = new JButton("Update Incident");
-        LoginFrame.stylePrimaryButton(updateButton);
+        ThemeManager.stylePrimaryButton(updateButton);
         updateButton.addActionListener(e -> updateIncident());
         boolean canEdit = currentUser != null
                 && (currentUser.hasRole(UserRole.ADMIN) || currentUser.hasRole(UserRole.SECURITY_ANALYST));
         updateButton.setVisible(canEdit);
 
         JButton refreshBtn = new JButton("Refresh");
-        LoginFrame.styleAccentOutlineButton(refreshBtn);
+        ThemeManager.styleGhostButton(refreshBtn);
         refreshBtn.addActionListener(e -> loadIncidents());
 
         footer.add(refreshBtn);
@@ -203,8 +269,10 @@ public class IncidentManagementPanel extends JPanel {
     public void viewIncident() {
         Incident selected = getSelectedIncident();
         if (selected == null) {
-            JOptionPane.showMessageDialog(this, "Select an incident row first.", "No Selection",
-                    JOptionPane.INFORMATION_MESSAGE);
+            if (dialogsEnabled) {
+                JOptionPane.showMessageDialog(this, "Select an incident row first.", "No Selection",
+                        JOptionPane.INFORMATION_MESSAGE);
+            }
             return;
         }
         try {
@@ -212,19 +280,62 @@ public class IncidentManagementPanel extends JPanel {
                     ? incidentService.getIncidentById(currentUser, selected.getIncidentId())
                     : incidentService.getIncidentById(selected.getIncidentId());
             if (fresh == null) {
-                JOptionPane.showMessageDialog(this, "Incident no longer exists.", "Not Found",
-                        JOptionPane.WARNING_MESSAGE);
+                if (dialogsEnabled) {
+                    JOptionPane.showMessageDialog(this, "Incident no longer exists.", "Not Found",
+                            JOptionPane.WARNING_MESSAGE);
+                }
                 loadIncidents();
                 return;
             }
-            JTextArea detailArea = new JTextArea(formatIncidentDetails(fresh), 16, 48);
-            detailArea.setEditable(false);
-            LoginFrame.styleTextArea(detailArea);
-            JOptionPane.showMessageDialog(this, LoginFrame.createDarkScrollPane(detailArea),
-                    "Incident #" + fresh.getIncidentId() + " Details", JOptionPane.PLAIN_MESSAGE);
+            if (dialogsEnabled) {
+                openIncidentDetailsDialog(fresh);
+            }
         } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Access Error", JOptionPane.ERROR_MESSAGE);
+            if (dialogsEnabled) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Access Error", JOptionPane.ERROR_MESSAGE);
+            }
         }
+    }
+
+    private void openIncidentDetailsDialog(Incident inc) {
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
+                "Incident #" + inc.getIncidentId() + " Details", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        ThemeManager.styleDialog(dialog);
+        dialog.setSize(560, 520);
+        dialog.setLocationRelativeTo(this);
+
+        JPanel backdrop = ThemeManager.createBackdropPanel(new BorderLayout(0, 12));
+        backdrop.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+
+        JPanel hdr = ThemeManager.createGlassCard(ThemeManager.severityColor(inc.getSeverity()),
+                12, new Insets(12, 16, 12, 16));
+        hdr.setLayout(new BorderLayout(0, 4));
+        JLabel titleLbl = new JLabel("#" + inc.getIncidentId() + " — " + inc.getTitle());
+        titleLbl.setFont(ThemeManager.FONT_HEADER);
+        titleLbl.setForeground(ThemeManager.TEXT_PRIMARY);
+        JLabel metaLbl = new JLabel(inc.getIncidentType() + "  •  " + inc.getStatus()
+                + "  •  Severity: " + inc.getSeverity() + "  •  Risk: " + inc.getRiskScore() + "/100");
+        metaLbl.setFont(ThemeManager.FONT_BOLD);
+        metaLbl.setForeground(ThemeManager.severityColor(inc.getSeverity()));
+        hdr.add(titleLbl, BorderLayout.NORTH);
+        hdr.add(metaLbl, BorderLayout.SOUTH);
+        backdrop.add(hdr, BorderLayout.NORTH);
+
+        JTextArea detailArea = new JTextArea(formatIncidentDetails(inc), 16, 48);
+        detailArea.setEditable(false);
+        ThemeManager.styleTextArea(detailArea);
+        backdrop.add(ThemeManager.createDarkScrollPane(detailArea), BorderLayout.CENTER);
+
+        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        btnRow.setOpaque(false);
+        JButton closeBtn = new JButton("Close");
+        ThemeManager.styleSecondaryButton(closeBtn);
+        closeBtn.addActionListener(e -> dialog.dispose());
+        btnRow.add(closeBtn);
+        backdrop.add(btnRow, BorderLayout.SOUTH);
+
+        dialog.setContentPane(backdrop);
+        dialog.setVisible(true);
     }
 
     /**
@@ -241,42 +352,77 @@ public class IncidentManagementPanel extends JPanel {
     }
 
     /**
-     * Searches accessible incidents matching the search field text and active filters.
+     * Searches accessible incidents by Title or Incident ID combined with active filters.
      */
     public void searchIncident() {
-        applyCombinedFilters();
+        applyCombinedFilters(true);
     }
 
     /**
      * Filters displayed incidents by selected Severity combined with active search/status filters.
      */
     public void filterBySeverity() {
-        applyCombinedFilters();
+        applyCombinedFilters(false);
     }
 
     /**
      * Filters displayed incidents by selected IncidentStatus combined with active search/severity filters.
      */
     public void filterByStatus() {
-        applyCombinedFilters();
+        applyCombinedFilters(false);
     }
 
-    private void applyCombinedFilters() {
+    private void applyCombinedFilters(boolean explicitSearch) {
+        lastValidationMessage = "";
         String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        String searchMode = searchByCombo != null && searchByCombo.getSelectedItem() != null
+                ? String.valueOf(searchByCombo.getSelectedItem())
+                : SEARCH_BY_TITLE;
+        boolean searchById = SEARCH_BY_INCIDENT_ID.equals(searchMode);
+
         String sevChoice = (String) severityFilterCombo.getSelectedItem();
         String statusChoice = (String) statusFilterCombo.getSelectedItem();
         boolean hasSev = sevChoice != null && !"ALL".equals(sevChoice);
         boolean hasStatus = statusChoice != null && !"ALL".equals(statusChoice);
 
+        if (explicitSearch && query.isEmpty()) {
+            String message = searchById
+                    ? "Enter a positive numeric Incident ID to search, or click Reset to display all incidents."
+                    : "Enter a title keyword to search, or click Reset to display all incidents.";
+            showWarningMessage(message, "Validation Error");
+            searchField.requestFocusInWindow();
+            return;
+        }
+
+        Integer parsedIncidentId = null;
+        if (!query.isEmpty() && searchById) {
+            parsedIncidentId = parsePositiveIncidentId(query);
+            if (parsedIncidentId == null) {
+                if (explicitSearch) {
+                    showWarningMessage("Incident ID must be a positive whole number (e.g., 2).",
+                            "Invalid Incident ID");
+                    searchField.requestFocusInWindow();
+                }
+                return;
+            }
+        }
+
         try {
             if (currentUser == null) {
-                if (hasSev && !hasStatus && query.isEmpty()) {
+                if (parsedIncidentId != null) {
+                    Incident found = incidentService.getIncidentById(parsedIncidentId);
+                    displayedIncidents = found != null ? List.of(found) : List.of();
+                } else if (!query.isEmpty()) {
+                    displayedIncidents = incidentService.searchIncidentsByTitle(query);
+                } else if (hasSev && !hasStatus) {
                     displayedIncidents = incidentService.getIncidentsBySeverity(Severity.valueOf(sevChoice));
                 } else {
                     displayedIncidents = incidentService.getAllIncidents();
                 }
+            } else if (parsedIncidentId != null) {
+                displayedIncidents = incidentService.searchIncidentsById(currentUser, parsedIncidentId);
             } else if (!query.isEmpty()) {
-                displayedIncidents = incidentService.searchIncidents(currentUser, query);
+                displayedIncidents = incidentService.searchIncidentsByTitle(currentUser, query);
             } else if (hasSev && !hasStatus) {
                 displayedIncidents = incidentService.getIncidentsBySeverity(currentUser, Severity.valueOf(sevChoice));
             } else if (hasStatus && !hasSev) {
@@ -299,7 +445,26 @@ public class IncidentManagementPanel extends JPanel {
             }
             refreshTable();
         } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Filter Error", JOptionPane.ERROR_MESSAGE);
+            lastValidationMessage = ex.getMessage() != null ? ex.getMessage() : "Filter error.";
+            if (dialogsEnabled) {
+                JOptionPane.showMessageDialog(this, lastValidationMessage, "Filter Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+
+    private Integer parsePositiveIncidentId(String raw) {
+        try {
+            int id = Integer.parseInt(raw.trim());
+            return id > 0 ? id : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private void showWarningMessage(String message, String title) {
+        this.lastValidationMessage = message;
+        if (dialogsEnabled) {
+            JOptionPane.showMessageDialog(this, message, title, JOptionPane.WARNING_MESSAGE);
         }
     }
 
@@ -324,8 +489,12 @@ public class IncidentManagementPanel extends JPanel {
         updatingFilters = true;
         try {
             searchField.setText("");
+            if (searchByCombo != null && searchByCombo.getItemCount() > 0) {
+                searchByCombo.setSelectedIndex(0);
+            }
             severityFilterCombo.setSelectedIndex(0);
             statusFilterCombo.setSelectedIndex(0);
+            lastValidationMessage = "";
         } finally {
             updatingFilters = false;
         }
@@ -342,12 +511,15 @@ public class IncidentManagementPanel extends JPanel {
     private void openUpdateDialog(Incident inc) {
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Update Incident #" + inc.getIncidentId(), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setSize(500, 480);
+        ThemeManager.styleDialog(dialog);
+        dialog.setSize(520, 510);
         dialog.setLocationRelativeTo(this);
 
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBackground(LoginFrame.BG_SECONDARY);
-        panel.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        JPanel backdrop = ThemeManager.createBackdropPanel(new BorderLayout());
+        backdrop.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+
+        JPanel panel = ThemeManager.createGlassCard(ThemeManager.PRIMARY_GREEN, 14, new Insets(16, 18, 16, 18));
+        panel.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -359,63 +531,63 @@ public class IncidentManagementPanel extends JPanel {
         JComboBox<IncidentStatus> statusCombo = new JComboBox<>(IncidentStatus.values());
         statusCombo.setSelectedItem(inc.getStatus());
 
-        LoginFrame.styleTextField(titleFld);
-        LoginFrame.styleTextArea(descArea);
-        LoginFrame.styleTextField(sourceFld);
-        LoginFrame.styleTextField(assetFld);
-        LoginFrame.styleComboBox(statusCombo);
+        ThemeManager.styleTextField(titleFld);
+        ThemeManager.styleTextArea(descArea);
+        ThemeManager.styleTextField(sourceFld);
+        ThemeManager.styleTextField(assetFld);
+        ThemeManager.styleComboBox(statusCombo);
 
-        LoginFrame.addFormRow(panel, gbc, 0, "Title:", titleFld);
+        ThemeManager.addFormRow(panel, gbc, 0, "Title:", titleFld);
         gbc.gridx = 0;
         gbc.gridy = 1;
         gbc.weightx = 0.35;
-        panel.add(LoginFrame.createFieldLabel("Description:"), gbc);
+        panel.add(ThemeManager.createFieldLabel("Description:"), gbc);
         gbc.gridx = 1;
         gbc.weightx = 0.65;
-        panel.add(LoginFrame.createDarkScrollPane(descArea), gbc);
-        LoginFrame.addFormRow(panel, gbc, 2, "Source Address:", sourceFld);
-        LoginFrame.addFormRow(panel, gbc, 3, "Affected Asset:", assetFld);
-        LoginFrame.addFormRow(panel, gbc, 4, "Status:", statusCombo);
+        panel.add(ThemeManager.createDarkScrollPane(descArea), gbc);
+        ThemeManager.addFormRow(panel, gbc, 2, "Source Address:", sourceFld);
+        ThemeManager.addFormRow(panel, gbc, 3, "Affected Asset:", assetFld);
+        ThemeManager.addFormRow(panel, gbc, 4, "Status:", statusCombo);
 
         // Optional subtype-specific editable fields
         JTextField sub1 = new JTextField(22);
         JTextField sub2 = new JTextField(22);
         JTextField sub3 = new JTextField(22);
-        LoginFrame.styleTextField(sub1);
-        LoginFrame.styleTextField(sub2);
-        LoginFrame.styleTextField(sub3);
+        ThemeManager.styleTextField(sub1);
+        ThemeManager.styleTextField(sub2);
+        ThemeManager.styleTextField(sub3);
 
         if (inc instanceof PhishingIncident p) {
             sub1.setText(nonNull(p.getSenderEmail()));
             sub2.setText(nonNull(p.getSuspiciousUrl()));
             sub3.setText(nonNull(p.getEmailSubject()));
-            LoginFrame.addFormRow(panel, gbc, 5, "Sender Email:", sub1);
-            LoginFrame.addFormRow(panel, gbc, 6, "Suspicious URL:", sub2);
-            LoginFrame.addFormRow(panel, gbc, 7, "Email Subject:", sub3);
+            ThemeManager.addFormRow(panel, gbc, 5, "Sender Email:", sub1);
+            ThemeManager.addFormRow(panel, gbc, 6, "Suspicious URL:", sub2);
+            ThemeManager.addFormRow(panel, gbc, 7, "Email Subject:", sub3);
         } else if (inc instanceof MalwareIncident m) {
             sub1.setText(nonNull(m.getMalwareName()));
             sub2.setText(nonNull(m.getMalwareType()));
             sub3.setText(nonNull(m.getInfectedFilePath()));
-            LoginFrame.addFormRow(panel, gbc, 5, "Malware Name:", sub1);
-            LoginFrame.addFormRow(panel, gbc, 6, "Malware Type:", sub2);
-            LoginFrame.addFormRow(panel, gbc, 7, "Infected File Path:", sub3);
+            ThemeManager.addFormRow(panel, gbc, 5, "Malware Name:", sub1);
+            ThemeManager.addFormRow(panel, gbc, 6, "Malware Type:", sub2);
+            ThemeManager.addFormRow(panel, gbc, 7, "Infected File Path:", sub3);
         } else if (inc instanceof UnauthorizedAccessIncident u) {
             sub1.setText(nonNull(u.getAccessType()));
             sub2.setText(nonNull(u.getTargetResource()));
             sub3.setText(nonNull(u.getAttemptedBy()));
-            LoginFrame.addFormRow(panel, gbc, 5, "Access Type:", sub1);
-            LoginFrame.addFormRow(panel, gbc, 6, "Target Resource:", sub2);
-            LoginFrame.addFormRow(panel, gbc, 7, "Attempted By:", sub3);
+            ThemeManager.addFormRow(panel, gbc, 5, "Access Type:", sub1);
+            ThemeManager.addFormRow(panel, gbc, 6, "Target Resource:", sub2);
+            ThemeManager.addFormRow(panel, gbc, 7, "Attempted By:", sub3);
         }
 
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btnRow.setOpaque(false);
         JButton cancelBtn = new JButton("Cancel");
-        LoginFrame.styleSecondaryButton(cancelBtn);
+        ThemeManager.styleSecondaryButton(cancelBtn);
         cancelBtn.addActionListener(e -> dialog.dispose());
 
         JButton saveBtn = new JButton("Save Changes");
-        LoginFrame.stylePrimaryButton(saveBtn);
+        ThemeManager.stylePrimaryButton(saveBtn);
         saveBtn.addActionListener(e -> {
             try {
                 IncidentStatus newStatus = (IncidentStatus) statusCombo.getSelectedItem();
@@ -445,7 +617,8 @@ public class IncidentManagementPanel extends JPanel {
         gbc.insets = new Insets(12, 6, 4, 6);
         panel.add(btnRow, gbc);
 
-        dialog.setContentPane(panel);
+        backdrop.add(panel, BorderLayout.CENTER);
+        dialog.setContentPane(backdrop);
         dialog.setVisible(true);
     }
 
@@ -520,6 +693,23 @@ public class IncidentManagementPanel extends JPanel {
         searchField.setText(query);
     }
 
+    void selectSearchBy(String searchBy) {
+        searchByCombo.setSelectedItem(searchBy);
+    }
+
+    String getSelectedSearchBy() {
+        return (String) searchByCombo.getSelectedItem();
+    }
+
+    void triggerSearchFieldEnter() {
+        searchField.postActionEvent();
+    }
+
+    void resetSearchAndFilters() {
+        clearFields();
+        loadIncidents();
+    }
+
     void selectSeverityFilter(String severity) {
         severityFilterCombo.setSelectedItem(severity);
     }
@@ -532,16 +722,36 @@ public class IncidentManagementPanel extends JPanel {
         return updateButton.isVisible();
     }
 
+    void setDialogsEnabled(boolean enabled) {
+        this.dialogsEnabled = enabled;
+    }
+
+    String getLastValidationMessage() {
+        return lastValidationMessage;
+    }
+
+    JTable getIncidentTable() {
+        return incidentTable;
+    }
+
     private static final class SeverityCellRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                                                        boolean hasFocus, int row, int column) {
             Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+            if (isSelected) {
+                setBackground(ThemeManager.TABLE_SELECTION_BG);
+            } else {
+                setBackground((row % 2 == 0) ? ThemeManager.TABLE_BG : ThemeManager.TABLE_ALT_ROW);
+            }
             if (!isSelected && value instanceof Severity sev) {
-                setForeground(LoginFrame.severityColor(sev));
-                setFont(LoginFrame.FONT_BOLD);
+                setForeground(ThemeManager.severityColor(sev));
+                setFont(ThemeManager.FONT_BOLD);
             } else if (!isSelected) {
-                setForeground(LoginFrame.TEXT_PRIMARY);
+                setForeground(ThemeManager.TEXT_PRIMARY);
+            } else {
+                setForeground(ThemeManager.PRIMARY_GREEN);
             }
             return c;
         }

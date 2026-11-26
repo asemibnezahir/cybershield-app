@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cybershield.dao.AuditLogDAO;
@@ -28,6 +29,7 @@ import java.awt.Window;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
@@ -144,10 +146,13 @@ class SwingUITest {
             assertFalse(dash.hasNavButton(DashboardFrame.PANEL_INVESTIGATIONS));
             assertFalse(dash.hasNavButton(DashboardFrame.PANEL_USERS));
             assertFalse(dash.hasNavButton(DashboardFrame.PANEL_AUDIT));
+            assertFalse(dash.hasNavButton(DashboardFrame.PANEL_COMPLETION_HISTORY));
             assertEquals("Staff Only", dash.getTotalUserText());
 
             // Unauthorized direct navigation must stay on OVERVIEW
             dash.navigateToPanel(DashboardFrame.PANEL_USERS);
+            assertEquals(DashboardFrame.PANEL_OVERVIEW, dash.getCurrentPanelKey());
+            dash.navigateToPanel(DashboardFrame.PANEL_COMPLETION_HISTORY);
             assertEquals(DashboardFrame.PANEL_OVERVIEW, dash.getCurrentPanelKey());
 
             ReportIncidentPanel reportPanel = dash.getReportIncidentPanel();
@@ -179,15 +184,60 @@ class SwingUITest {
             assertEquals(3, incPanel.getDisplayedRowCount());
             assertFalse(incPanel.isUpdateButtonVisible());
 
-            // Test UI combined search and filter
-            incPanel.setSearchText("Ransomware");
+            // Test UI combined search by Title (full & partial) and Incident ID with severity/status filters
+            assertEquals(IncidentManagementPanel.SEARCH_BY_TITLE, incPanel.getSelectedSearchBy());
+            incPanel.setSearchText("ransom");
+            incPanel.triggerSearchFieldEnter();
+            assertEquals(1, incPanel.getDisplayedRowCount());
+            incPanel.setSearchText("Critical Ransomware");
             incPanel.searchIncident();
             assertEquals(1, incPanel.getDisplayedRowCount());
             incPanel.selectSeverityFilter("CRITICAL");
             assertEquals(1, incPanel.getDisplayedRowCount());
             incPanel.selectStatusFilter("OPEN");
             assertEquals(1, incPanel.getDisplayedRowCount());
+            incPanel.selectStatusFilter("CLOSED");
+            assertEquals(0, incPanel.getDisplayedRowCount());
+
+            // Exact numeric Incident ID search combined with filters
+            incPanel.resetSearchAndFilters();
+            assertEquals(3, incPanel.getDisplayedRowCount());
+            assertEquals(IncidentManagementPanel.SEARCH_BY_TITLE, incPanel.getSelectedSearchBy());
+            int malwareId = (int) incPanel.getIncidentTable().getValueAt(1, 0);
+            incPanel.selectSearchBy(IncidentManagementPanel.SEARCH_BY_INCIDENT_ID);
+            incPanel.setSearchText(String.valueOf(malwareId));
+            incPanel.searchIncident();
+            assertEquals(1, incPanel.getDisplayedRowCount());
+            assertEquals(malwareId, incPanel.getIncidentTable().getValueAt(0, 0));
+
+            // Non-existing Incident ID returns 0 rows cleanly
+            incPanel.setSearchText("99999");
+            incPanel.searchIncident();
+            assertEquals(0, incPanel.getDisplayedRowCount());
+
+            // Empty and invalid Incident ID / Title validation messages
+            incPanel.setSearchText("abc");
+            incPanel.searchIncident();
+            assertTrue(incPanel.getLastValidationMessage().contains("positive whole number"));
+            incPanel.setSearchText("-5");
+            incPanel.searchIncident();
+            assertTrue(incPanel.getLastValidationMessage().contains("positive whole number"));
+            incPanel.setSearchText(" ");
+            incPanel.searchIncident();
+            assertTrue(incPanel.getLastValidationMessage().contains("Incident ID"));
+
+            incPanel.selectSearchBy(IncidentManagementPanel.SEARCH_BY_TITLE);
             incPanel.setSearchText("");
+            incPanel.searchIncident();
+            assertTrue(incPanel.getLastValidationMessage().contains("title keyword"));
+
+            // Reset clears search, restores Title mode, and displays all incidents
+            incPanel.selectSearchBy(IncidentManagementPanel.SEARCH_BY_INCIDENT_ID);
+            incPanel.setSearchText("1");
+            incPanel.resetSearchAndFilters();
+            assertEquals(IncidentManagementPanel.SEARCH_BY_TITLE, incPanel.getSelectedSearchBy());
+            assertEquals(3, incPanel.getDisplayedRowCount());
+
             incPanel.selectSeverityFilter("ALL");
             incPanel.selectStatusFilter("OPEN");
             assertEquals(3, incPanel.getDisplayedRowCount());
@@ -212,17 +262,28 @@ class SwingUITest {
             assertTrue(dash.hasNavButton(DashboardFrame.PANEL_INVESTIGATIONS));
             assertFalse(dash.hasNavButton(DashboardFrame.PANEL_USERS));
             assertFalse(dash.hasNavButton(DashboardFrame.PANEL_AUDIT));
+            assertFalse(dash.hasNavButton(DashboardFrame.PANEL_COMPLETION_HISTORY));
+            dash.navigateToPanel(DashboardFrame.PANEL_COMPLETION_HISTORY);
+            assertEquals(DashboardFrame.PANEL_OVERVIEW, dash.getCurrentPanelKey());
 
             InvestigationPanel invPanel = dash.getInvestigationPanel();
             invPanel.setIncidentIdText(String.valueOf(malwareInc.getIncidentId()));
             invPanel.startInvestigation();
             assertNotNull(invPanel.getCurrentInvestigation());
+            assertEquals("Status", invPanel.getInvestigationTable().getColumnName(3));
+            assertEquals("Completed At", invPanel.getInvestigationTable().getColumnName(5));
+            assertEquals("IN PROGRESS", invPanel.getInvestigationTable().getValueAt(0, 3));
+            assertEquals("-", invPanel.getInvestigationTable().getValueAt(0, 5));
 
             invPanel.setFindingsText("Confirmed ransomware binary dropper");
             invPanel.addFinding();
             invPanel.setNoteAndAdd("Host quarantined");
             invPanel.completeInvestigation();
             assertNotNull(invPanel.getCurrentInvestigation().getCompletedAt());
+            assertEquals("COMPLETED", invPanel.getInvestigationTable().getValueAt(0, 3));
+            assertEquals(
+                    invPanel.getCurrentInvestigation().getCompletedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
+                    invPanel.getInvestigationTable().getValueAt(0, 5));
             dash.dispose();
         });
         authService.logout(analyst);
@@ -241,9 +302,52 @@ class SwingUITest {
 
             UserManagementPanel userPanel = dash.getUserManagementPanel();
             assertEquals(3, userPanel.getDisplayedRowCount());
+            assertTrue(userPanel.isUserDetailsButtonVisible());
+
+            // No user selected -> friendly warning
+            userPanel.getUserTable().clearSelection();
+            assertNull(userPanel.openUserDetailsDialogForTest());
+            assertTrue(userPanel.getLastValidationMessage().contains("select a user"));
+
+            // Admin opens read-only User Details for Reporter and Security Analyst
+            userPanel.setSearchText("bob");
+            userPanel.searchUser();
+            assertEquals(1, userPanel.getDisplayedRowCount());
+            userPanel.getUserTable().setRowSelectionInterval(0, 0);
+            var reporterDlg = userPanel.openUserDetailsDialogForTest();
+            assertNotNull(reporterDlg);
+            String reporterText = collectDialogLabelsAndVerifyReadOnly(reporterDlg);
+            assertTrue(reporterText.contains("Basic Information"));
+            assertTrue(reporterText.contains("Account Information"));
+            assertTrue(reporterText.contains("Organization Information"));
+            assertTrue(reporterText.contains("Bob Rep"));
+            assertTrue(reporterText.contains("bob@org.local"));
+            assertTrue(reporterText.contains("REPORTER"));
+            assertTrue(reporterText.contains("OrgOne"));
+            assertTrue(reporterText.contains("Active"));
+            assertTrue(reporterText.contains("Close"));
+            assertFalse(reporterText.contains("placeholder"));
+            reporterDlg.dispose();
+
             userPanel.setSearchText("alice");
             userPanel.searchUser();
             assertEquals(1, userPanel.getDisplayedRowCount());
+            userPanel.getUserTable().setRowSelectionInterval(0, 0);
+            var analystDlg = userPanel.openUserDetailsDialogForTest();
+            assertNotNull(analystDlg);
+            String analystText = collectDialogLabelsAndVerifyReadOnly(analystDlg);
+            assertTrue(analystText.contains("Alice SOC"));
+            assertTrue(analystText.contains("SECURITY_ANALYST"));
+            assertTrue(analystText.contains("SOC"));
+            analystDlg.dispose();
+
+            // Non-admin panels hide User Details button and reject Service-layer details lookup
+            UserManagementPanel analystUserPanel = new UserManagementPanel(userService, analyst, null);
+            assertFalse(analystUserPanel.isUserDetailsButtonVisible());
+            assertThrows(SecurityException.class,
+                    () -> userService.getUserDetails(analyst, analyst.getPersonId()));
+            assertThrows(SecurityException.class,
+                    () -> userService.getUserDetails(reporter, reporter.getPersonId()));
 
             AuditLogPanel auditPanel = dash.getAuditLogPanel();
             assertTrue(auditPanel.getDisplayedRowCount() >= 5);
@@ -253,10 +357,38 @@ class SwingUITest {
             auditPanel.searchLogs();
             assertEquals(0, auditPanel.getDisplayedRowCount());
 
+            assertTrue(dash.hasNavButton(DashboardFrame.PANEL_COMPLETION_HISTORY));
+            dash.navigateToPanel(DashboardFrame.PANEL_COMPLETION_HISTORY);
+            assertEquals(DashboardFrame.PANEL_COMPLETION_HISTORY, dash.getCurrentPanelKey());
+            var historyTable = dash.getCompletionHistoryTable();
+            assertNotNull(historyTable);
+            assertEquals(1, historyTable.getRowCount());
+            assertEquals(malwareInc.getIncidentId(), historyTable.getValueAt(0, 1));
+            assertEquals(analyst.getPersonId(), historyTable.getValueAt(0, 2));
+            assertEquals(analyst.getPersonId() + " - Alice SOC", historyTable.getValueAt(0, 3));
+            assertTrue(String.valueOf(historyTable.getValueAt(0, 6)).contains("COMPLETED"));
+
             dash.dispose();
         });
 
         assertEquals(IncidentStatus.RESOLVED,
                 incidentService.getIncidentById(admin, malwareInc.getIncidentId()).getStatus());
+    }
+
+    private static String collectDialogLabelsAndVerifyReadOnly(java.awt.Container root) {
+        StringBuilder sb = new StringBuilder();
+        for (java.awt.Component c : root.getComponents()) {
+            assertFalse(c instanceof javax.swing.text.JTextComponent,
+                    "User details dialog should not contain editable text fields");
+            if (c instanceof javax.swing.JLabel lbl) {
+                sb.append(lbl.getText()).append('\n');
+            } else if (c instanceof javax.swing.JButton btn) {
+                sb.append(btn.getText()).append('\n');
+            }
+            if (c instanceof java.awt.Container child) {
+                sb.append(collectDialogLabelsAndVerifyReadOnly(child));
+            }
+        }
+        return sb.toString();
     }
 }

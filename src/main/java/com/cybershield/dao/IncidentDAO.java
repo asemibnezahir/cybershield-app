@@ -15,6 +15,7 @@ import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Data Access Object for persisting and querying Incident subtypes in SQLite.
@@ -196,6 +197,38 @@ public class IncidentDAO {
         return queryIncidentList(sql, pstmt -> pstmt.setInt(1, userId));
     }
 
+    /**
+     * Searches incidents using case-insensitive partial matching against title via PreparedStatement.
+     */
+    public List<Incident> findByTitleContaining(String titleQuery) {
+        if (titleQuery == null || titleQuery.isBlank()) {
+            return findAllIncidents();
+        }
+        String sql = BASE_SELECT + " WHERE LOWER(title) LIKE ? ESCAPE '\\' ORDER BY reported_at DESC, incident_id DESC";
+        String likePattern = "%" + escapeLikePattern(titleQuery.trim().toLowerCase(Locale.ROOT)) + "%";
+        return queryIncidentList(sql, pstmt -> pstmt.setString(1, likePattern));
+    }
+
+    /**
+     * Searches incidents owned by a specific reporter using case-insensitive partial title matching.
+     */
+    public List<Incident> findByTitleContainingAndReporterId(String titleQuery, int userId) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("Reporter user ID must be positive.");
+        }
+        if (titleQuery == null || titleQuery.isBlank()) {
+            return findByReporterId(userId);
+        }
+        String sql = BASE_SELECT
+                + " WHERE reported_by = ? AND LOWER(title) LIKE ? ESCAPE '\\'"
+                + " ORDER BY reported_at DESC, incident_id DESC";
+        String likePattern = "%" + escapeLikePattern(titleQuery.trim().toLowerCase(Locale.ROOT)) + "%";
+        return queryIncidentList(sql, pstmt -> {
+            pstmt.setInt(1, userId);
+            pstmt.setString(2, likePattern);
+        });
+    }
+
     private Incident mapResultSet(ResultSet rs) throws SQLException {
         int id = rs.getInt("incident_id");
         String type = rs.getString("incident_type");
@@ -325,6 +358,13 @@ public class IncidentDAO {
         for (int i = 0; i < count; i++) {
             pstmt.setNull(startIndex + i, Types.VARCHAR);
         }
+    }
+
+    private static String escapeLikePattern(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     @FunctionalInterface

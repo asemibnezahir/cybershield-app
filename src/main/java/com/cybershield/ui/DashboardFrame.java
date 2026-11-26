@@ -14,6 +14,7 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -21,11 +22,15 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -37,7 +42,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
+import javax.swing.JTable;
 import javax.swing.SwingConstants;
+import javax.swing.table.DefaultTableModel;
 
 /**
  * Main CyberShield cybersecurity dashboard frame with role-based navigation and statistics.
@@ -50,6 +57,10 @@ public class DashboardFrame extends JFrame {
     static final String PANEL_INVESTIGATIONS = "INVESTIGATIONS";
     static final String PANEL_USERS = "USERS";
     static final String PANEL_AUDIT = "AUDIT";
+    static final String PANEL_COMPLETION_HISTORY = "COMPLETION_HISTORY";
+
+    private static final DateTimeFormatter COMPLETION_TIME_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final DashboardService dashboardService;
     private final User currentUser;
@@ -82,6 +93,8 @@ public class DashboardFrame extends JFrame {
     private InvestigationPanel investigationPanel;
     private UserManagementPanel userManagementPanel;
     private AuditLogPanel auditLogPanel;
+    private JTable completionHistoryTable;
+    private DefaultTableModel completionHistoryTableModel;
 
     /**
      * Parameterless constructor preserving UML signature.
@@ -131,11 +144,12 @@ public class DashboardFrame extends JFrame {
      * Builds the main dashboard layout, sidebar navigation, overview cards, and feature panels.
      */
     public void initializeUI() {
-        LoginFrame.applyDarkThemeDefaults();
+        ThemeManager.applyGlobalTheme();
+        ThemeManager.styleFrame(this);
         setTitle("CyberShield — Smart Cyber Incident Management & Threat Analysis");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(1080, 680));
-        setSize(1220, 760);
+        setSize(1240, 780);
         setLocationRelativeTo(null);
 
         addWindowListener(new WindowAdapter() {
@@ -157,20 +171,20 @@ public class DashboardFrame extends JFrame {
         });
 
         JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(LoginFrame.BG_PRIMARY);
+        root.setBackground(ThemeManager.BACKGROUND);
 
         root.add(buildHeaderBar(), BorderLayout.NORTH);
 
         sidebarPanel = new JPanel();
-        sidebarPanel.setBackground(LoginFrame.BG_SIDEBAR);
-        sidebarPanel.setPreferredSize(new Dimension(230, 0));
-        sidebarPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, LoginFrame.BORDER_COLOR));
+        sidebarPanel.setBackground(ThemeManager.SIDEBAR);
+        sidebarPanel.setPreferredSize(new Dimension(238, 0));
+        sidebarPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeManager.BORDER));
         sidebarPanel.setLayout(new BoxLayout(sidebarPanel, BoxLayout.Y_AXIS));
         root.add(sidebarPanel, BorderLayout.WEST);
 
         cardLayout = new CardLayout();
         contentCardsPanel = new JPanel(cardLayout);
-        contentCardsPanel.setBackground(LoginFrame.BG_PRIMARY);
+        contentCardsPanel.setBackground(ThemeManager.BACKGROUND);
 
         contentCardsPanel.add(buildOverviewPanel(), PANEL_OVERVIEW);
         setupFeaturePanels();
@@ -206,6 +220,9 @@ public class DashboardFrame extends JFrame {
         }
         if (auditLogPanel != null) {
             auditLogPanel.loadAuditLogs();
+        }
+        if (completionHistoryTableModel != null) {
+            refreshCompletionHistory();
         }
     }
 
@@ -261,6 +278,7 @@ public class DashboardFrame extends JFrame {
                     auditLogPanel.loadAuditLogs();
                 }
             }
+            case PANEL_COMPLETION_HISTORY -> refreshCompletionHistory();
             default -> {
                 // Report panel keeps current user inputs until submitted or cleared.
             }
@@ -309,9 +327,9 @@ public class DashboardFrame extends JFrame {
         navButtons.clear();
 
         sidebarPanel.add(Box.createVerticalStrut(18));
-        JLabel navTitle = new JLabel("  NAVIGATION");
-        navTitle.setFont(new Font("Segoe UI", Font.BOLD, 11));
-        navTitle.setForeground(LoginFrame.TEXT_MUTED);
+        JLabel navTitle = new JLabel("   COMMAND CENTER");
+        navTitle.setFont(ThemeManager.FONT_BADGE);
+        navTitle.setForeground(ThemeManager.TEXT_SECONDARY);
         navTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         sidebarPanel.add(navTitle);
         sidebarPanel.add(Box.createVerticalStrut(10));
@@ -330,6 +348,9 @@ public class DashboardFrame extends JFrame {
         if (isRoleAuthorizedForPanel(PANEL_AUDIT)) {
             addNavButton(PANEL_AUDIT, "Audit Logs");
         }
+        if (isRoleAuthorizedForPanel(PANEL_COMPLETION_HISTORY)) {
+            addNavButton(PANEL_COMPLETION_HISTORY, "Completion History");
+        }
 
         sidebarPanel.add(Box.createVerticalGlue());
         sidebarPanel.revalidate();
@@ -339,15 +360,38 @@ public class DashboardFrame extends JFrame {
     private void addNavButton(String key, String label) {
         JButton btn = new JButton(label);
         btn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         btn.setHorizontalAlignment(SwingConstants.LEFT);
-        btn.setFont(LoginFrame.FONT_BOLD);
+        btn.setIconTextGap(12);
+        btn.setFont(ThemeManager.FONT_BOLD);
         btn.setFocusPainted(false);
-        btn.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 16));
-        btn.setBackground(LoginFrame.BG_SIDEBAR);
-        btn.setForeground(LoginFrame.TEXT_PRIMARY);
+        btn.setContentAreaFilled(true);
+        btn.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 14));
+        btn.setBackground(ThemeManager.SIDEBAR);
+        btn.setForeground(ThemeManager.TEXT_PRIMARY);
+        btn.setIcon(ThemeManager.createNavIcon(key, ThemeManager.TEXT_SECONDARY, 16));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         btn.setOpaque(true);
         btn.addActionListener(e -> navigateToPanel(key));
+        btn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                if (!key.equals(currentPanelKey)) {
+                    btn.setBackground(ThemeManager.CARD);
+                    btn.setForeground(ThemeManager.PRIMARY_GREEN);
+                    btn.setIcon(ThemeManager.createNavIcon(key, ThemeManager.PRIMARY_GREEN, 16));
+                }
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                if (!key.equals(currentPanelKey)) {
+                    btn.setBackground(ThemeManager.SIDEBAR);
+                    btn.setForeground(ThemeManager.TEXT_PRIMARY);
+                    btn.setIcon(ThemeManager.createNavIcon(key, ThemeManager.TEXT_SECONDARY, 16));
+                }
+            }
+        });
         navButtons.put(key, btn);
         sidebarPanel.add(btn);
         sidebarPanel.add(Box.createVerticalStrut(4));
@@ -355,60 +399,73 @@ public class DashboardFrame extends JFrame {
 
     private void highlightActiveNavButton(String activeKey) {
         for (Map.Entry<String, JButton> entry : navButtons.entrySet()) {
-            boolean active = entry.getKey().equals(activeKey);
+            String key = entry.getKey();
+            boolean active = key.equals(activeKey);
             JButton btn = entry.getValue();
-            btn.setBackground(active ? LoginFrame.BG_SECONDARY : LoginFrame.BG_SIDEBAR);
-            btn.setForeground(active ? LoginFrame.ACCENT_CYAN : LoginFrame.TEXT_PRIMARY);
+            btn.setBackground(active ? ThemeManager.GLASS_SURFACE : ThemeManager.SIDEBAR);
+            btn.setForeground(active ? ThemeManager.PRIMARY_GREEN : ThemeManager.TEXT_PRIMARY);
+            btn.setIcon(ThemeManager.createNavIcon(
+                    key, active ? ThemeManager.PRIMARY_GREEN : ThemeManager.TEXT_SECONDARY, 16));
             btn.setBorder(active
                     ? BorderFactory.createCompoundBorder(
-                            BorderFactory.createMatteBorder(0, 4, 0, 0, LoginFrame.ACCENT_CYAN),
-                            BorderFactory.createEmptyBorder(10, 14, 10, 16))
-                    : BorderFactory.createEmptyBorder(10, 18, 10, 16));
+                            BorderFactory.createMatteBorder(0, 4, 0, 0, ThemeManager.PRIMARY_GREEN),
+                            BorderFactory.createEmptyBorder(10, 14, 10, 14))
+                    : BorderFactory.createEmptyBorder(10, 18, 10, 14));
         }
     }
 
     private JPanel buildHeaderBar() {
         JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(LoginFrame.BG_SIDEBAR);
+        header.setBackground(ThemeManager.HEADER_BG);
         header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, LoginFrame.BORDER_COLOR),
-                BorderFactory.createEmptyBorder(12, 20, 12, 20)));
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeManager.BORDER),
+                BorderFactory.createEmptyBorder(10, 20, 10, 20)));
 
-        JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
         brandPanel.setOpaque(false);
+        JLabel logoLbl = new JLabel(ThemeManager.createShieldLogoIcon(28));
+        JPanel textBrand = new JPanel(new GridLayout(2, 1, 0, 1));
+        textBrand.setOpaque(false);
         JLabel brand = new JLabel("CYBERSHIELD");
-        brand.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        brand.setForeground(LoginFrame.ACCENT_CYAN);
+        brand.setFont(ThemeManager.FONT_BRAND);
+        brand.setForeground(ThemeManager.PRIMARY_GREEN);
         JLabel sub = new JLabel("Threat Analysis & Incident Command");
-        sub.setFont(LoginFrame.FONT_BODY);
-        sub.setForeground(LoginFrame.TEXT_MUTED);
-        brandPanel.add(brand);
-        brandPanel.add(sub);
+        sub.setFont(ThemeManager.FONT_SMALL);
+        sub.setForeground(ThemeManager.TEXT_SECONDARY);
+        textBrand.add(brand);
+        textBrand.add(sub);
+        brandPanel.add(logoLbl);
+        brandPanel.add(textBrand);
         header.add(brandPanel, BorderLayout.WEST);
 
-        JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         rightPanel.setOpaque(false);
 
         String userSummary = currentUser != null
-                ? currentUser.getFullName() + " (" + currentUser.getRole() + ")"
+                ? currentUser.getFullName() + "  •  " + currentUser.getRole()
                 : "Guest Session";
+        JPanel userPill = ThemeManager.createGlassCard(null, 10, new Insets(5, 12, 5, 12));
         JLabel userBadge = new JLabel(userSummary);
-        userBadge.setFont(LoginFrame.FONT_BOLD);
-        userBadge.setForeground(LoginFrame.TEXT_PRIMARY);
+        userBadge.setFont(ThemeManager.FONT_BOLD);
+        userBadge.setForeground(ThemeManager.PRIMARY_GREEN);
+        userPill.add(userBadge, BorderLayout.CENTER);
 
         JButton changePassBtn = new JButton("Change Password");
-        LoginFrame.styleSecondaryButton(changePassBtn);
+        ThemeManager.styleSecondaryButton(changePassBtn);
+        ThemeManager.compactToolbarButton(changePassBtn);
         changePassBtn.addActionListener(e -> openChangePasswordDialog());
 
         JButton refreshBtn = new JButton("Refresh");
-        LoginFrame.styleAccentOutlineButton(refreshBtn);
+        ThemeManager.styleGhostButton(refreshBtn);
+        ThemeManager.compactToolbarButton(refreshBtn);
         refreshBtn.addActionListener(e -> refreshDashboard());
 
         JButton logoutBtn = new JButton("Logout");
-        LoginFrame.styleDangerButton(logoutBtn);
+        ThemeManager.styleDangerButton(logoutBtn);
+        ThemeManager.compactToolbarButton(logoutBtn);
         logoutBtn.addActionListener(e -> handleLogout());
 
-        rightPanel.add(userBadge);
+        rightPanel.add(userPill);
         rightPanel.add(changePassBtn);
         rightPanel.add(refreshBtn);
         rightPanel.add(logoutBtn);
@@ -417,23 +474,28 @@ public class DashboardFrame extends JFrame {
     }
 
     private JPanel buildOverviewPanel() {
-        JPanel overview = new JPanel(new BorderLayout(0, 18));
-        overview.setBackground(LoginFrame.BG_PRIMARY);
+        JPanel overview = ThemeManager.createBackdropPanel(new BorderLayout(0, 16));
         overview.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
 
+        JPanel hdrGroup = new JPanel(new BorderLayout(0, 4));
+        hdrGroup.setOpaque(false);
         JLabel title = new JLabel("Security Operations Overview");
-        title.setFont(LoginFrame.FONT_TITLE);
-        title.setForeground(LoginFrame.TEXT_PRIMARY);
-        overview.add(title, BorderLayout.NORTH);
+        ThemeManager.styleTitleLabel(title);
+        JLabel subtitle = new JLabel(
+                "Real-time threat posture, incident triage breakdown, and command center shortcuts");
+        ThemeManager.styleSubtitleLabel(subtitle);
+        hdrGroup.add(title, BorderLayout.NORTH);
+        hdrGroup.add(subtitle, BorderLayout.SOUTH);
+        overview.add(hdrGroup, BorderLayout.NORTH);
 
         JPanel body = new JPanel(new GridBagLayout());
         body.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(0, 0, 16, 0);
+        gbc.insets = new Insets(0, 0, 14, 0);
         gbc.fill = GridBagConstraints.BOTH;
         gbc.weightx = 1.0;
 
-        // Top KPI cards
+        // Top KPI glass cards
         JPanel kpiGrid = new JPanel(new GridLayout(1, 4, 14, 0));
         kpiGrid.setOpaque(false);
 
@@ -441,53 +503,51 @@ public class DashboardFrame extends JFrame {
         criticalCountCardLabel = new JLabel("0");
         kpiGrid.add(createStatCard(
                 currentUser != null && currentUser.hasRole(UserRole.REPORTER) ? "My Incidents" : "Total Incidents",
-                totalIncidentLabel, LoginFrame.ACCENT_CYAN));
-        kpiGrid.add(createStatCard("Total Users", totalUserLabel, LoginFrame.ACCENT_BLUE));
-        kpiGrid.add(createStatCard("Open Incidents", openCountCardLabel, LoginFrame.WARNING_AMBER));
-        kpiGrid.add(createStatCard("Critical Incidents", criticalCountCardLabel, LoginFrame.DANGER_RED));
+                totalIncidentLabel, ThemeManager.PRIMARY_GREEN));
+        kpiGrid.add(createStatCard("Total Users", totalUserLabel, ThemeManager.SECONDARY_GREEN));
+        kpiGrid.add(createStatCard("Open Incidents", openCountCardLabel, ThemeManager.WARNING));
+        kpiGrid.add(createStatCard("Critical Incidents", criticalCountCardLabel, ThemeManager.DANGER));
 
         gbc.gridx = 0;
         gbc.gridy = 0;
-        gbc.weighty = 0.25;
+        gbc.weighty = 0.26;
         body.add(kpiGrid, gbc);
 
-        // Middle breakdowns: Status & Severity
+        // Middle breakdowns: Status & Severity glass cards
         JPanel breakdownGrid = new JPanel(new GridLayout(1, 2, 14, 0));
         breakdownGrid.setOpaque(false);
 
-        JPanel statusCard = LoginFrame.createCardPanel();
+        JPanel statusCard = ThemeManager.createGlassCard();
         statusCard.setLayout(new GridLayout(5, 2, 8, 10));
         JLabel statusHdr = new JLabel("Incidents by Status");
-        statusHdr.setFont(LoginFrame.FONT_HEADER);
-        statusHdr.setForeground(LoginFrame.ACCENT_CYAN);
+        ThemeManager.styleSectionHeader(statusHdr);
         statusCard.add(statusHdr);
         statusCard.add(new JLabel(""));
         for (IncidentStatus st : IncidentStatus.values()) {
             JLabel nameLbl = new JLabel(st.name());
-            nameLbl.setFont(LoginFrame.FONT_BOLD);
-            nameLbl.setForeground(LoginFrame.TEXT_MUTED);
+            nameLbl.setFont(ThemeManager.FONT_BOLD);
+            nameLbl.setForeground(ThemeManager.TEXT_SECONDARY);
             JLabel valLbl = new JLabel("0", SwingConstants.RIGHT);
-            valLbl.setFont(LoginFrame.FONT_HEADER);
-            valLbl.setForeground(LoginFrame.TEXT_PRIMARY);
+            valLbl.setFont(ThemeManager.FONT_HEADER);
+            valLbl.setForeground(ThemeManager.TEXT_PRIMARY);
             statusValueLabels.put(st, valLbl);
             statusCard.add(nameLbl);
             statusCard.add(valLbl);
         }
 
-        JPanel severityCard = LoginFrame.createCardPanel();
+        JPanel severityCard = ThemeManager.createGlassCard();
         severityCard.setLayout(new GridLayout(5, 2, 8, 10));
         JLabel sevHdr = new JLabel("Incidents by Severity");
-        sevHdr.setFont(LoginFrame.FONT_HEADER);
-        sevHdr.setForeground(LoginFrame.ACCENT_CYAN);
+        ThemeManager.styleSectionHeader(sevHdr);
         severityCard.add(sevHdr);
         severityCard.add(new JLabel(""));
         for (Severity sev : Severity.values()) {
             JLabel nameLbl = new JLabel(sev.name());
-            nameLbl.setFont(LoginFrame.FONT_BOLD);
-            nameLbl.setForeground(LoginFrame.severityColor(sev));
+            nameLbl.setFont(ThemeManager.FONT_BOLD);
+            nameLbl.setForeground(ThemeManager.severityColor(sev));
             JLabel valLbl = new JLabel("0", SwingConstants.RIGHT);
-            valLbl.setFont(LoginFrame.FONT_HEADER);
-            valLbl.setForeground(LoginFrame.severityColor(sev));
+            valLbl.setFont(ThemeManager.FONT_HEADER);
+            valLbl.setForeground(ThemeManager.severityColor(sev));
             severityValueLabels.put(sev, valLbl);
             severityCard.add(nameLbl);
             severityCard.add(valLbl);
@@ -496,42 +556,40 @@ public class DashboardFrame extends JFrame {
         breakdownGrid.add(statusCard);
         breakdownGrid.add(severityCard);
         gbc.gridy = 1;
-        gbc.weighty = 0.55;
+        gbc.weighty = 0.54;
         body.add(breakdownGrid, gbc);
 
-        // Quick Actions
-        JPanel actionsCard = LoginFrame.createCardPanel();
+        // Quick Actions glass card
+        JPanel actionsCard = ThemeManager.createGlassCard(null, 14, new Insets(12, 18, 12, 18));
         actionsCard.setLayout(new FlowLayout(FlowLayout.LEFT, 12, 4));
-        JLabel quickLbl = new JLabel("Quick Actions:");
-        quickLbl.setFont(LoginFrame.FONT_BOLD);
-        quickLbl.setForeground(LoginFrame.TEXT_MUTED);
+        JLabel quickLbl = ThemeManager.createFieldLabel("Quick Actions:");
         actionsCard.add(quickLbl);
 
         JButton quickReport = new JButton("Report Incident");
-        LoginFrame.stylePrimaryButton(quickReport);
+        ThemeManager.stylePrimaryButton(quickReport);
         quickReport.addActionListener(e -> navigateToPanel(PANEL_REPORT));
         actionsCard.add(quickReport);
 
         JButton quickIncidents = new JButton("Browse Incidents");
-        LoginFrame.styleSecondaryButton(quickIncidents);
+        ThemeManager.styleSecondaryButton(quickIncidents);
         quickIncidents.addActionListener(e -> navigateToPanel(PANEL_INCIDENTS));
         actionsCard.add(quickIncidents);
 
         if (isRoleAuthorizedForPanel(PANEL_INVESTIGATIONS)) {
             JButton quickInv = new JButton("Open Investigations");
-            LoginFrame.styleSecondaryButton(quickInv);
+            ThemeManager.styleSecondaryButton(quickInv);
             quickInv.addActionListener(e -> navigateToPanel(PANEL_INVESTIGATIONS));
             actionsCard.add(quickInv);
         }
         if (isRoleAuthorizedForPanel(PANEL_USERS)) {
             JButton quickUsers = new JButton("Manage Users");
-            LoginFrame.styleSecondaryButton(quickUsers);
+            ThemeManager.styleSecondaryButton(quickUsers);
             quickUsers.addActionListener(e -> navigateToPanel(PANEL_USERS));
             actionsCard.add(quickUsers);
         }
 
         gbc.gridy = 2;
-        gbc.weighty = 0.2;
+        gbc.weighty = 0.20;
         gbc.insets = new Insets(0, 0, 0, 0);
         body.add(actionsCard, gbc);
 
@@ -560,21 +618,104 @@ public class DashboardFrame extends JFrame {
             auditLogPanel = new AuditLogPanel(auditService, currentUser);
             contentCardsPanel.add(auditLogPanel, PANEL_AUDIT);
         }
+        if (investigationService != null && isRoleAuthorizedForPanel(PANEL_COMPLETION_HISTORY)) {
+            contentCardsPanel.add(buildCompletionHistoryPanel(), PANEL_COMPLETION_HISTORY);
+        }
+    }
+
+    private JPanel buildCompletionHistoryPanel() {
+        JPanel panel = ThemeManager.createBackdropPanel(new BorderLayout(0, 14));
+        panel.setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
+
+        JPanel headerRow = new JPanel(new BorderLayout(12, 0));
+        headerRow.setOpaque(false);
+
+        JPanel titleGroup = new JPanel(new BorderLayout(0, 4));
+        titleGroup.setOpaque(false);
+        JLabel title = new JLabel("Investigation Completion History");
+        ThemeManager.styleTitleLabel(title);
+        JLabel subtitle = new JLabel(
+                "Administrator-only audit view tracking investigation completion attribution and timestamps.");
+        ThemeManager.styleSubtitleLabel(subtitle);
+        titleGroup.add(title, BorderLayout.NORTH);
+        titleGroup.add(subtitle, BorderLayout.SOUTH);
+
+        JButton refreshBtn = new JButton("Refresh");
+        ThemeManager.styleGhostButton(refreshBtn);
+        refreshBtn.addActionListener(e -> refreshCompletionHistory());
+
+        JPanel btnWrapper = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        btnWrapper.setOpaque(false);
+        btnWrapper.add(refreshBtn);
+
+        headerRow.add(titleGroup, BorderLayout.CENTER);
+        headerRow.add(btnWrapper, BorderLayout.EAST);
+        panel.add(headerRow, BorderLayout.NORTH);
+
+        completionHistoryTableModel = new DefaultTableModel(
+                new Object[] {
+                        "Investigation ID",
+                        "Incident ID",
+                        "Started By (Analyst ID)",
+                        "Completed By (User ID & Name)",
+                        "Started At",
+                        "Completed At",
+                        "Final Status"
+                },
+                0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        completionHistoryTable = new JTable(completionHistoryTableModel);
+        ThemeManager.styleTable(completionHistoryTable);
+
+        panel.add(ThemeManager.createDarkScrollPane(completionHistoryTable), BorderLayout.CENTER);
+        refreshCompletionHistory();
+        return panel;
+    }
+
+    private void refreshCompletionHistory() {
+        if (investigationService == null || completionHistoryTableModel == null || currentUser == null) {
+            return;
+        }
+        try {
+            List<InvestigationService.CompletionRecord> records =
+                    investigationService.getCompletionHistory(currentUser);
+            completionHistoryTableModel.setRowCount(0);
+            for (InvestigationService.CompletionRecord record : records) {
+                String completedBy = record.completedByUserId() != null
+                        ? record.completedByUserId() + " - " + record.completedByFullName()
+                        : "-";
+                completionHistoryTableModel.addRow(new Object[] {
+                        record.investigationId(),
+                        record.incidentId(),
+                        record.startedByAnalystId(),
+                        completedBy,
+                        record.startedAt() != null ? record.startedAt().format(COMPLETION_TIME_FMT) : "-",
+                        record.completedAt() != null ? record.completedAt().format(COMPLETION_TIME_FMT) : "-",
+                        record.finalStatus() != null ? record.finalStatus() : "-"
+                });
+            }
+        } catch (RuntimeException ex) {
+            if (dialogsEnabled) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(),
+                        "Completion History Access Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }
     }
 
     private JPanel createStatCard(String label, JLabel valueLabel, Color accent) {
-        JPanel card = LoginFrame.createCardPanel();
+        JPanel card = ThemeManager.createGlassCard(accent, 14, new Insets(16, 18, 16, 18));
         card.setLayout(new BorderLayout(0, 8));
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(3, 1, 1, 1, accent),
-                BorderFactory.createEmptyBorder(14, 16, 14, 16)));
 
         JLabel titleLbl = new JLabel(label);
-        titleLbl.setFont(LoginFrame.FONT_BOLD);
-        titleLbl.setForeground(LoginFrame.TEXT_MUTED);
+        titleLbl.setFont(ThemeManager.FONT_BOLD);
+        titleLbl.setForeground(ThemeManager.TEXT_SECONDARY);
 
-        valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 28));
-        valueLabel.setForeground(LoginFrame.TEXT_PRIMARY);
+        valueLabel.setFont(ThemeManager.FONT_KPI);
+        valueLabel.setForeground(ThemeManager.TEXT_PRIMARY);
 
         card.add(titleLbl, BorderLayout.NORTH);
         card.add(valueLabel, BorderLayout.CENTER);
@@ -589,7 +730,7 @@ public class DashboardFrame extends JFrame {
             case PANEL_OVERVIEW, PANEL_REPORT, PANEL_INCIDENTS -> true;
             case PANEL_INVESTIGATIONS ->
                     currentUser.hasRole(UserRole.ADMIN) || currentUser.hasRole(UserRole.SECURITY_ANALYST);
-            case PANEL_USERS, PANEL_AUDIT -> currentUser.hasRole(UserRole.ADMIN);
+            case PANEL_USERS, PANEL_AUDIT, PANEL_COMPLETION_HISTORY -> currentUser.hasRole(UserRole.ADMIN);
             default -> false;
         };
     }
@@ -615,12 +756,15 @@ public class DashboardFrame extends JFrame {
             return;
         }
         JDialog dialog = new JDialog(this, "Change Password", true);
-        dialog.setSize(400, 260);
+        ThemeManager.styleDialog(dialog);
+        dialog.setSize(430, 290);
         dialog.setLocationRelativeTo(this);
 
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBackground(LoginFrame.BG_SECONDARY);
-        panel.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        JPanel backdrop = ThemeManager.createBackdropPanel(new BorderLayout());
+        backdrop.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+
+        JPanel panel = ThemeManager.createGlassCard(ThemeManager.PRIMARY_GREEN, 14, new Insets(16, 18, 16, 18));
+        panel.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 6, 6, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -628,22 +772,22 @@ public class DashboardFrame extends JFrame {
         JPasswordField oldField = new JPasswordField(18);
         JPasswordField newField = new JPasswordField(18);
         JPasswordField confirmField = new JPasswordField(18);
-        LoginFrame.stylePasswordField(oldField);
-        LoginFrame.stylePasswordField(newField);
-        LoginFrame.stylePasswordField(confirmField);
+        ThemeManager.stylePasswordField(oldField);
+        ThemeManager.stylePasswordField(newField);
+        ThemeManager.stylePasswordField(confirmField);
 
-        LoginFrame.addFormRow(panel, gbc, 0, "Current Password:", oldField);
-        LoginFrame.addFormRow(panel, gbc, 1, "New Password (min 8):", newField);
-        LoginFrame.addFormRow(panel, gbc, 2, "Confirm Password:", confirmField);
+        ThemeManager.addFormRow(panel, gbc, 0, "Current Password:", oldField);
+        ThemeManager.addFormRow(panel, gbc, 1, "New Password (min 8):", newField);
+        ThemeManager.addFormRow(panel, gbc, 2, "Confirm Password:", confirmField);
 
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btnRow.setOpaque(false);
         JButton cancelBtn = new JButton("Cancel");
-        LoginFrame.styleSecondaryButton(cancelBtn);
+        ThemeManager.styleSecondaryButton(cancelBtn);
         cancelBtn.addActionListener(e -> dialog.dispose());
 
         JButton saveBtn = new JButton("Update Password");
-        LoginFrame.stylePrimaryButton(saveBtn);
+        ThemeManager.stylePrimaryButton(saveBtn);
         saveBtn.addActionListener(e -> {
             char[] oldChars = oldField.getPassword();
             char[] newChars = newField.getPassword();
@@ -683,7 +827,8 @@ public class DashboardFrame extends JFrame {
         gbc.gridwidth = 2;
         panel.add(btnRow, gbc);
 
-        dialog.setContentPane(panel);
+        backdrop.add(panel, BorderLayout.CENTER);
+        dialog.setContentPane(backdrop);
         dialog.setVisible(true);
     }
 
@@ -746,13 +891,27 @@ public class DashboardFrame extends JFrame {
         return auditLogPanel;
     }
 
+    JTable getCompletionHistoryTable() {
+        return completionHistoryTable;
+    }
+
+    void refreshCompletionHistoryView() {
+        refreshCompletionHistory();
+    }
+
     void setDialogsEnabled(boolean enabled) {
         this.dialogsEnabled = enabled;
         if (reportIncidentPanel != null) {
             reportIncidentPanel.setDialogsEnabled(enabled);
         }
+        if (incidentManagementPanel != null) {
+            incidentManagementPanel.setDialogsEnabled(enabled);
+        }
         if (investigationPanel != null) {
             investigationPanel.setDialogsEnabled(enabled);
+        }
+        if (userManagementPanel != null) {
+            userManagementPanel.setDialogsEnabled(enabled);
         }
     }
 }

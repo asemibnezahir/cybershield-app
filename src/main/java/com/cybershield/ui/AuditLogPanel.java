@@ -4,7 +4,10 @@ import com.cybershield.model.AuditLog;
 import com.cybershield.model.User;
 import com.cybershield.service.AuditService;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
+import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -63,32 +66,39 @@ public class AuditLogPanel extends JPanel {
      */
     public void initializeUI() {
         setLayout(new BorderLayout(0, 14));
-        setBackground(LoginFrame.BG_PRIMARY);
+        setBackground(ThemeManager.BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
 
         JPanel topPanel = new JPanel(new BorderLayout(0, 10));
         topPanel.setOpaque(false);
 
+        JPanel hdrGroup = new JPanel(new BorderLayout(0, 4));
+        hdrGroup.setOpaque(false);
         JLabel title = new JLabel("Security Audit Logs");
-        title.setFont(LoginFrame.FONT_TITLE);
-        title.setForeground(LoginFrame.TEXT_PRIMARY);
-        topPanel.add(title, BorderLayout.NORTH);
+        ThemeManager.styleTitleLabel(title);
+        JLabel subtitle = new JLabel(
+                "Immutable security audit trail tracking authentication, incident updates, investigations, and user administration.");
+        ThemeManager.styleSubtitleLabel(subtitle);
+        hdrGroup.add(title, BorderLayout.NORTH);
+        hdrGroup.add(subtitle, BorderLayout.SOUTH);
+        topPanel.add(hdrGroup, BorderLayout.NORTH);
 
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        toolbar.setBackground(LoginFrame.BG_SECONDARY);
-        toolbar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LoginFrame.BORDER_COLOR),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+        JPanel toolbar = ThemeManager.createToolbarPanel();
+        toolbar.setLayout(new GridBagLayout());
+        toolbar.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 
-        LoginFrame.styleTextField(searchField);
+        ThemeManager.styleTextField(searchField);
+        searchField.setColumns(16);
         searchField.addActionListener(e -> searchLogs());
 
         JButton searchBtn = new JButton("Search");
-        LoginFrame.stylePrimaryButton(searchBtn);
+        ThemeManager.stylePrimaryButton(searchBtn);
+        ThemeManager.compactToolbarButton(searchBtn);
         searchBtn.addActionListener(e -> searchLogs());
 
         actionFilterCombo = new JComboBox<>(new String[] { "ALL" });
-        LoginFrame.styleComboBox(actionFilterCombo);
+        ThemeManager.styleComboBox(actionFilterCombo);
+        actionFilterCombo.setPreferredSize(new Dimension(210, 32));
         actionFilterCombo.addActionListener(e -> {
             if (!updatingActions) {
                 filterByAction();
@@ -96,18 +106,46 @@ public class AuditLogPanel extends JPanel {
         });
 
         JButton refreshBtn = new JButton("Refresh");
-        LoginFrame.styleAccentOutlineButton(refreshBtn);
+        ThemeManager.styleGhostButton(refreshBtn);
+        ThemeManager.compactToolbarButton(refreshBtn);
         refreshBtn.addActionListener(e -> {
             clearFields();
             loadAuditLogs();
         });
 
-        toolbar.add(LoginFrame.createFieldLabel("Search:"));
-        toolbar.add(searchField);
-        toolbar.add(searchBtn);
-        toolbar.add(LoginFrame.createFieldLabel("Action:"));
-        toolbar.add(actionFilterCombo);
-        toolbar.add(refreshBtn);
+        GridBagConstraints barGbc = new GridBagConstraints();
+        barGbc.gridy = 0;
+        barGbc.anchor = GridBagConstraints.CENTER;
+
+        barGbc.gridx = 0;
+        barGbc.weightx = 0.0;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(ThemeManager.createFieldLabel("Search:"), barGbc);
+
+        barGbc.gridx = 1;
+        barGbc.fill = GridBagConstraints.HORIZONTAL;
+        barGbc.weightx = 1.0;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(searchField, barGbc);
+
+        barGbc.gridx = 2;
+        barGbc.fill = GridBagConstraints.NONE;
+        barGbc.weightx = 0.0;
+        barGbc.insets = new Insets(0, 0, 0, 10);
+        toolbar.add(searchBtn, barGbc);
+
+        barGbc.gridx = 3;
+        barGbc.insets = new Insets(0, 0, 0, 6);
+        toolbar.add(ThemeManager.createFieldLabel("Action:"), barGbc);
+
+        barGbc.gridx = 4;
+        barGbc.insets = new Insets(0, 0, 0, 8);
+        toolbar.add(actionFilterCombo, barGbc);
+
+        barGbc.gridx = 5;
+        barGbc.insets = new Insets(0, 0, 0, 0);
+        toolbar.add(refreshBtn, barGbc);
+
         topPanel.add(toolbar, BorderLayout.SOUTH);
         add(topPanel, BorderLayout.NORTH);
 
@@ -119,9 +157,9 @@ public class AuditLogPanel extends JPanel {
             }
         };
         auditTable.setModel(tableModel);
-        LoginFrame.styleTable(auditTable);
+        ThemeManager.styleTable(auditTable);
 
-        add(LoginFrame.createDarkScrollPane(auditTable), BorderLayout.CENTER);
+        add(ThemeManager.createDarkScrollPane(auditTable), BorderLayout.CENTER);
 
         if (currentUser != null) {
             loadAuditLogs();

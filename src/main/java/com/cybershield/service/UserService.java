@@ -4,9 +4,12 @@ import com.cybershield.dao.AuditLogDAO;
 import com.cybershield.dao.DatabaseConnection;
 import com.cybershield.dao.UserDAO;
 import com.cybershield.enums.UserRole;
+import com.cybershield.model.Reporter;
+import com.cybershield.model.SecurityStaff;
 import com.cybershield.model.User;
 import com.cybershield.security.PasswordHasher;
 import java.sql.Connection;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +18,22 @@ import java.util.Locale;
  * Service handling ADMIN-enforced user management, account status, and PBKDF2 password creation.
  */
 public class UserService {
+
+    /**
+     * Read-only user details projection excluding sensitive authentication fields.
+     */
+    public record UserDetailsView(
+            int userId,
+            String username,
+            String fullName,
+            String email,
+            String contactNumber,
+            UserRole role,
+            boolean active,
+            LocalDateTime createdAt,
+            LocalDateTime lastLoginAt,
+            String organizationOrDepartment) {
+    }
 
     private static final int MIN_PASSWORD_LENGTH = 8;
 
@@ -207,6 +226,44 @@ public class UserService {
             throw new SecurityException("Unauthorized access to user profile ID " + userId);
         }
         return userDAO.findUserById(userId);
+    }
+
+    /**
+     * Session-backed query returning read-only user details (ADMIN only).
+     */
+    public UserDetailsView getUserDetails(int userId) {
+        return getUserDetails(requireSessionUser(), userId);
+    }
+
+    /**
+     * Returns safe, read-only user details excluding passwordHash and auth secrets (ADMIN only).
+     */
+    public UserDetailsView getUserDetails(User actingUser, int userId) {
+        requireAdmin(actingUser);
+        if (userId <= 0) {
+            throw new IllegalArgumentException("User ID must be positive.");
+        }
+        User user = userDAO.findUserById(userId);
+        if (user == null) {
+            throw new IllegalArgumentException("User ID " + userId + " does not exist.");
+        }
+        String affiliation = null;
+        if (user instanceof SecurityStaff staff) {
+            affiliation = staff.getDepartment();
+        } else if (user instanceof Reporter reporter) {
+            affiliation = reporter.getOrganizationName();
+        }
+        return new UserDetailsView(
+                user.getPersonId(),
+                orNA(user.getUsername()),
+                orNA(user.getFullName()),
+                orNA(user.getEmail()),
+                orNA(user.getContactNumber()),
+                user.getRole(),
+                user.isActive(),
+                user.getCreatedAt(),
+                user.getLastLoginAt(),
+                orNA(affiliation));
     }
 
     /**
@@ -408,5 +465,9 @@ public class UserService {
 
     private static boolean containsIgnoreCase(String value, String term) {
         return value != null && value.toLowerCase(Locale.ROOT).contains(term);
+    }
+
+    private static String orNA(String value) {
+        return (value == null || value.isBlank()) ? "N/A" : value.trim();
     }
 }

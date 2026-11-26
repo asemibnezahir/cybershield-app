@@ -12,12 +12,29 @@ import com.cybershield.model.Investigation;
 import com.cybershield.model.User;
 import java.sql.Connection;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Service managing incident investigations, findings, notes, report generation, and atomic status transitions.
  */
 public class InvestigationService {
+
+    /**
+     * Admin-only projection representing a completed investigation and its completer identity.
+     */
+    public record CompletionRecord(
+            int investigationId,
+            int incidentId,
+            int startedByAnalystId,
+            Integer completedByUserId,
+            String completedByFullName,
+            LocalDateTime startedAt,
+            LocalDateTime completedAt,
+            String finalStatus) {
+    }
 
     private final InvestigationDAO investigationDAO;
     private final AuditService auditService;
@@ -184,7 +201,7 @@ public class InvestigationService {
 
         return DatabaseConnection.executeInTransaction(investigationDAO.getConnection(), () -> {
             Investigation inv = investigationDAO.findInvestigationById(investigationId);
-            inv.completeInvestigation();
+            inv.completeInvestigation(actingUser.getPersonId());
             if (!investigationDAO.updateInvestigation(inv)) {
                 return false;
             }
@@ -202,7 +219,8 @@ public class InvestigationService {
             }
 
             auditService.logAction(actingUser, "COMPLETE_INVESTIGATION",
-                    "Completed investigation ID " + investigationId + " for incident ID " + inv.getIncidentId());
+                    "Completed investigation ID " + investigationId + " for incident ID " + inv.getIncidentId()
+                            + " by user ID " + actingUser.getPersonId() + " (" + actingUser.getFullName() + ")");
             return true;
         });
     }
@@ -242,6 +260,47 @@ public class InvestigationService {
     public List<Investigation> getAllInvestigations(User actingUser) {
         requireStaff(actingUser);
         return investigationDAO.findAllInvestigations();
+    }
+
+    /**
+     * Session-backed query returning investigation completion history records (ADMIN only).
+     */
+    public List<CompletionRecord> getCompletionHistory() {
+        return getCompletionHistory(requireSessionUser());
+    }
+
+    /**
+     * Returns investigation completion audit history with completer user attribution (ADMIN only).
+     */
+    public List<CompletionRecord> getCompletionHistory(User actingUser) {
+        requireAdmin(actingUser);
+        List<Investigation> completed = investigationDAO.findCompletedInvestigations();
+        Map<Integer, String> userNamesById = new HashMap<>();
+        List<CompletionRecord> records = new ArrayList<>(completed.size());
+        for (Investigation inv : completed) {
+            Integer completerId = inv.getCompletedByUserId();
+            String completerName = "-";
+            if (completerId != null) {
+                completerName = userNamesById.computeIfAbsent(completerId, id -> {
+                    User completer = userDAO.findUserById(id);
+                    return completer != null ? completer.getFullName() : "User #" + id;
+                });
+            }
+            Incident linked = incidentDAO.findIncidentById(inv.getIncidentId());
+            String finalStatus = linked != null
+                    ? inv.getStatus() + " (" + linked.getStatus() + ")"
+                    : inv.getStatus();
+            records.add(new CompletionRecord(
+                    inv.getInvestigationId(),
+                    inv.getIncidentId(),
+                    inv.getAnalystId(),
+                    completerId,
+                    completerName,
+                    inv.getStartedAt(),
+                    inv.getCompletedAt(),
+                    finalStatus));
+        }
+        return List.copyOf(records);
     }
 
     /**
@@ -310,6 +369,15 @@ public class InvestigationService {
         }
         if (!actingUser.hasRole(UserRole.ADMIN) && !actingUser.hasRole(UserRole.SECURITY_ANALYST)) {
             throw new SecurityException("Only ADMIN or SECURITY_ANALYST may manage investigations.");
+        }
+    }
+
+    private static void requireAdmin(User actingUser) {
+        if (actingUser == null || !actingUser.isActive()) {
+            throw new SecurityException("Active authenticated user required.");
+        }
+        if (!actingUser.hasRole(UserRole.ADMIN)) {
+            throw new SecurityException("Only ADMIN users may view investigation completion history.");
         }
     }
 }

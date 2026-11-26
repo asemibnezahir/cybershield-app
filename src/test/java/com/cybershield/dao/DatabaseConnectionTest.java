@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.cybershield.security.PasswordHasher;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -167,5 +168,97 @@ class DatabaseConnectionTest {
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, DatabaseConnection::new);
         assertTrue(ex.getMessage().contains("at least 8 characters"));
+    }
+
+    @Test
+    void migratesLegacyInvestigationsTableSafelyWithoutLosingExistingRecords(@TempDir Path tempDir) throws SQLException {
+        Path dbFile = tempDir.resolve("legacy_schema.db");
+        String dbUrl = "jdbc:sqlite:" + dbFile.toAbsolutePath();
+
+        try (Connection raw = DriverManager.getConnection(dbUrl);
+             Statement stmt = raw.createStatement()) {
+            stmt.execute("PRAGMA foreign_keys = ON");
+            stmt.execute("""
+                    CREATE TABLE users (
+                        user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        full_name TEXT NOT NULL,
+                        email TEXT NOT NULL UNIQUE,
+                        contact_number TEXT NOT NULL,
+                        username TEXT NOT NULL UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        is_active INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        last_login_at TEXT,
+                        staff_id INTEGER UNIQUE,
+                        department TEXT,
+                        organization_name TEXT
+                    )""");
+            stmt.execute("""
+                    CREATE TABLE incidents (
+                        incident_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        incident_type TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        reported_at TEXT NOT NULL,
+                        source_address TEXT,
+                        affected_asset TEXT,
+                        risk_score INTEGER NOT NULL DEFAULT 0,
+                        reported_by INTEGER,
+                        sender_email TEXT,
+                        suspicious_url TEXT,
+                        email_subject TEXT,
+                        malware_name TEXT,
+                        malware_type TEXT,
+                        infected_file_path TEXT,
+                        access_type TEXT,
+                        target_resource TEXT,
+                        attempted_by TEXT
+                    )""");
+            stmt.execute("""
+                    CREATE TABLE investigations (
+                        investigation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        incident_id INTEGER NOT NULL,
+                        analyst_id INTEGER NOT NULL,
+                        findings TEXT NOT NULL DEFAULT '',
+                        notes TEXT NOT NULL DEFAULT '',
+                        started_at TEXT NOT NULL,
+                        completed_at TEXT
+                    )""");
+            stmt.execute("""
+                    INSERT INTO users (full_name, email, contact_number, username, password_hash, role, created_at)
+                    VALUES ('Legacy Analyst', 'legacy@cs.local', '555-9999', 'legacy', 'hash', 'SECURITY_ANALYST', '2026-01-01T10:00:00')""");
+            stmt.execute("""
+                    INSERT INTO incidents (incident_type, title, description, status, severity, reported_at, risk_score, reported_by)
+                    VALUES ('PHISHING', 'Legacy Phish', 'Old case', 'RESOLVED', 'HIGH', '2026-01-01T10:00:00', 70, 1)""");
+            stmt.execute("""
+                    INSERT INTO investigations (incident_id, analyst_id, findings, notes, started_at, completed_at)
+                    VALUES (1, 1, 'Legacy finding', 'Legacy note', '2026-01-01T10:05:00', '2026-01-01T11:00:00')""");
+        }
+
+        System.setProperty("cybershield.db.url", dbUrl);
+        dbConnection = new DatabaseConnection();
+        Connection conn = dbConnection.getConnection();
+
+        boolean hasCompletedByColumn = false;
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA table_info(investigations)")) {
+            while (rs.next()) {
+                if ("completed_by_user_id".equalsIgnoreCase(rs.getString("name"))) {
+                    hasCompletedByColumn = true;
+                }
+            }
+        }
+        assertTrue(hasCompletedByColumn);
+
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                     "SELECT findings, completed_by_user_id FROM investigations WHERE investigation_id = 1")) {
+            assertTrue(rs.next());
+            assertEquals("Legacy finding", rs.getString("findings"));
+            assertEquals(null, rs.getObject("completed_by_user_id"));
+        }
     }
 }

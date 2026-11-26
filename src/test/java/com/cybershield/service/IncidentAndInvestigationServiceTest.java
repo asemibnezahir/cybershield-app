@@ -13,6 +13,7 @@ import com.cybershield.dao.UserDAO;
 import com.cybershield.enums.IncidentStatus;
 import com.cybershield.enums.Severity;
 import com.cybershield.model.Admin;
+import com.cybershield.model.AuditLog;
 import com.cybershield.model.Incident;
 import com.cybershield.model.Investigation;
 import com.cybershield.model.MalwareIncident;
@@ -124,11 +125,19 @@ class IncidentAndInvestigationServiceTest {
         assertThrows(SecurityException.class,
                 () -> incidentService.updateIncidentStatus(reporterA, incA.getIncidentId(), IncidentStatus.CLOSED));
 
-        // Analyst & Admin see all incidents and can search/filter
+        // Analyst & Admin see all incidents and can search/filter by title and ID
         assertEquals(2, incidentService.getAllIncidents(analyst).size());
         assertEquals(2, incidentService.getAllIncidents(admin).size());
         assertEquals(1, incidentService.getIncidentsBySeverity(admin, Severity.CRITICAL).size());
         assertEquals(1, incidentService.searchIncidents(analyst, "Ransomware").size());
+        assertEquals(1, incidentService.searchIncidentsByTitle(analyst, "phish").size());
+        assertEquals(0, incidentService.searchIncidentsByTitle(reporterA, "Ransomware").size());
+        assertEquals(1, incidentService.searchIncidentsById(analyst, incB.getIncidentId()).size());
+        assertEquals(0, incidentService.searchIncidentsById(reporterA, incB.getIncidentId()).size());
+        assertEquals(1, incidentService.searchIncidentsById(reporterA, incA.getIncidentId()).size());
+        assertEquals(0, incidentService.searchIncidentsById(admin, 999999).size());
+        assertThrows(IllegalArgumentException.class, () -> incidentService.searchIncidentsById(admin, 0));
+        assertThrows(IllegalArgumentException.class, () -> incidentService.searchIncidentsById(admin, -2));
 
         // Dashboard stats respect role scope
         assertEquals(1, dashboardService.getTotalIncidents(reporterA));
@@ -186,8 +195,57 @@ class IncidentAndInvestigationServiceTest {
         Investigation reloadedInv = investigationService.getInvestigationByIncidentId(admin, malware.getIncidentId());
         assertNotNull(reloadedInv);
         assertNotNull(reloadedInv.getCompletedAt());
+        assertEquals(Integer.valueOf(analyst.getPersonId()), reloadedInv.getCompletedByUserId());
         assertEquals("Confirmed trojan dropper hash", reloadedInv.getFindings());
-        assertTrue(auditService.searchLogs(admin, "COMPLETE_INVESTIGATION").size() >= 1);
+        List<AuditLog> completionLogs = auditService.getLogsByAction(admin, "COMPLETE_INVESTIGATION");
+        assertEquals(1, completionLogs.size());
+        assertEquals(analyst.getPersonId(), completionLogs.get(0).getUserId());
+        assertNotNull(completionLogs.get(0).getTimestamp());
+        assertTrue(completionLogs.get(0).getDetails().contains("investigation ID " + inv.getInvestigationId()));
+        assertTrue(completionLogs.get(0).getDetails().contains("incident ID " + malware.getIncidentId()));
+    }
+
+    @Test
+    void completionHistoryEnforcesAdminOnlyAccessAndTracksActualCompleter() {
+        MalwareIncident incident = new MalwareIncident(0, "Suspicious Binary",
+                "Unknown executable quarantined", IncidentStatus.OPEN, Severity.MEDIUM, LocalDateTime.now(),
+                "10.10.0.5", "AppServer-02", 0, "DropperX", "Trojan", "/opt/bin/x");
+        assertTrue(incidentService.reportIncident(reporterA, incident));
+
+        Investigation started = investigationService.startInvestigation(
+                analyst, incident.getIncidentId(), analyst.getPersonId());
+        assertTrue(investigationService.completeInvestigation(analyst, started.getInvestigationId()));
+
+        // Only ADMIN may access completion history (direct actingUser + session-backed overloads)
+        List<InvestigationService.CompletionRecord> adminHistory = investigationService.getCompletionHistory(admin);
+        assertEquals(1, adminHistory.size());
+        InvestigationService.CompletionRecord rec = adminHistory.get(0);
+        assertEquals(started.getInvestigationId(), rec.investigationId());
+        assertEquals(incident.getIncidentId(), rec.incidentId());
+        assertEquals(analyst.getPersonId(), rec.startedByAnalystId());
+        assertEquals(Integer.valueOf(analyst.getPersonId()), rec.completedByUserId());
+        assertEquals(analyst.getFullName(), rec.completedByFullName());
+        assertNotNull(rec.startedAt());
+        assertNotNull(rec.completedAt());
+        assertTrue(rec.finalStatus().contains("COMPLETED"));
+        assertTrue(rec.finalStatus().contains("RESOLVED"));
+
+        assertThrows(SecurityException.class, () -> investigationService.getCompletionHistory(analyst));
+        assertThrows(SecurityException.class, () -> investigationService.getCompletionHistory(reporterA));
+        assertThrows(SecurityException.class, () -> investigationService.getCompletionHistory(null));
+
+        // Even session-backed zero-arg method rejects logged-in Analyst / Reporter
+        assertNotNull(authService.login("alice", "Analyst!2026"));
+        assertThrows(SecurityException.class, () -> investigationService.getCompletionHistory());
+        authService.logout(analyst);
+
+        assertNotNull(authService.login("repa", "ReporterA!2026"));
+        assertThrows(SecurityException.class, () -> investigationService.getCompletionHistory());
+        authService.logout(reporterA);
+
+        assertNotNull(authService.login("admin", "AdminSecret!2026"));
+        assertEquals(1, investigationService.getCompletionHistory().size());
+        authService.logout(admin);
     }
 
     @Test

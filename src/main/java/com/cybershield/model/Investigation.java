@@ -14,6 +14,7 @@ public class Investigation {
     private String notes;
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
+    private Integer completedByUserId;
 
     public Investigation() {
         this.startedAt = LocalDateTime.now();
@@ -27,6 +28,16 @@ public class Investigation {
     public Investigation(int investigationId, int incidentId, int analystId,
                          String findings, String notes,
                          LocalDateTime startedAt, LocalDateTime completedAt) {
+        this(investigationId, incidentId, analystId, findings, notes, startedAt, completedAt, null);
+    }
+
+    /**
+     * Full hydration constructor including completedByUserId attribution.
+     */
+    public Investigation(int investigationId, int incidentId, int analystId,
+                         String findings, String notes,
+                         LocalDateTime startedAt, LocalDateTime completedAt,
+                         Integer completedByUserId) {
         if (investigationId < 0) {
             throw new IllegalArgumentException("Investigation ID cannot be negative.");
         }
@@ -36,6 +47,9 @@ public class Investigation {
         if (analystId <= 0) {
             throw new IllegalArgumentException("Analyst ID must be positive.");
         }
+        if (completedByUserId != null && completedByUserId <= 0) {
+            throw new IllegalArgumentException("Completed by user ID must be positive.");
+        }
         this.investigationId = investigationId;
         this.incidentId = incidentId;
         this.analystId = analystId;
@@ -43,6 +57,7 @@ public class Investigation {
         this.notes = (notes != null) ? notes : "";
         this.startedAt = (startedAt != null) ? startedAt : LocalDateTime.now();
         this.completedAt = completedAt;
+        this.completedByUserId = completedByUserId;
     }
 
     public int getInvestigationId() {
@@ -86,6 +101,14 @@ public class Investigation {
         return completedAt;
     }
 
+    public Integer getCompletedByUserId() {
+        return completedByUserId;
+    }
+
+    public String getStatus() {
+        return completedAt != null ? "COMPLETED" : "IN_PROGRESS";
+    }
+
     /**
      * Replaces or updates investigation findings when the investigation is still open.
      */
@@ -125,5 +148,16 @@ public class Investigation {
             throw new IllegalStateException("Investigation is already completed.");
         }
         this.completedAt = LocalDateTime.now();
+    }
+
+    /**
+     * Marks the investigation as completed by the specified user ID with the current timestamp.
+     */
+    public void completeInvestigation(int completedByUserId) {
+        if (completedByUserId <= 0) {
+            throw new IllegalArgumentException("Completed by user ID must be positive.");
+        }
+        completeInvestigation();
+        this.completedByUserId = completedByUserId;
     }
 }

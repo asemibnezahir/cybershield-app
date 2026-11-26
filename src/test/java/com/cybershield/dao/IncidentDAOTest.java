@@ -96,6 +96,11 @@ class IncidentDAOTest {
         assertEquals(2, incidentDAO.findByReporterId(reporterId).size());
         assertEquals(1, incidentDAO.findBySeverity(Severity.CRITICAL).size());
         assertEquals(2, incidentDAO.findByStatus(IncidentStatus.OPEN).size());
+        assertEquals(1, incidentDAO.findByTitleContaining("ransom").size());
+        assertEquals(1, incidentDAO.findByTitleContaining("FAKE HR EMAIL").size());
+        assertEquals(1, incidentDAO.findByTitleContainingAndReporterId("hr", reporterId).size());
+        assertEquals(0, incidentDAO.findByTitleContainingAndReporterId("hr", reporterId + 999).size());
+        assertNull(incidentDAO.findIncidentById(99999));
 
         // Update phishing details, risk score, severity, and status
         p.updtPDtls("https://updated.example", "Updated Subject");

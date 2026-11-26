@@ -244,10 +244,14 @@ public class DatabaseConnection {
                         notes TEXT NOT NULL DEFAULT '',
                         started_at TEXT NOT NULL,
                         completed_at TEXT,
+                        completed_by_user_id INTEGER,
                         FOREIGN KEY (incident_id) REFERENCES incidents(incident_id) ON DELETE CASCADE,
-                        FOREIGN KEY (analyst_id) REFERENCES users(user_id) ON DELETE RESTRICT
+                        FOREIGN KEY (analyst_id) REFERENCES users(user_id) ON DELETE RESTRICT,
+                        FOREIGN KEY (completed_by_user_id) REFERENCES users(user_id) ON DELETE SET NULL
                     )
                     """);
+
+            migrateInvestigationsTable(conn);
 
             stmt.execute("""
                     CREATE TABLE IF NOT EXISTS audit_logs (
@@ -266,6 +270,7 @@ public class DatabaseConnection {
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_incidents_reported_by ON incidents(reported_by)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_investigations_incident_id ON investigations(incident_id)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_investigations_analyst_id ON investigations(analyst_id)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_investigations_completed_by ON investigations(completed_by_user_id)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)");
 
@@ -337,6 +342,29 @@ public class DatabaseConnection {
         try (PreparedStatement pstmt = conn.prepareStatement(countSql);
              ResultSet rs = pstmt.executeQuery()) {
             return rs.next() && rs.getInt(1) > 0;
+        }
+    }
+
+    private void migrateInvestigationsTable(Connection conn) throws SQLException {
+        if (hasColumn(conn, "investigations", "completed_by_user_id")) {
+            return;
+        }
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute(
+                    "ALTER TABLE investigations ADD COLUMN completed_by_user_id INTEGER "
+                            + "REFERENCES users(user_id) ON DELETE SET NULL");
+        }
+    }
+
+    private boolean hasColumn(Connection conn, String tableName, String columnName) throws SQLException {
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+            while (rs.next()) {
+                if (columnName.equalsIgnoreCase(rs.getString("name"))) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

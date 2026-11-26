@@ -77,16 +77,18 @@ class InvestigationDAOTest {
 
         byId.updateFindings("Confirmed spoofed SPF/DKIM");
         byId.addNote("Blocked sender domain");
-        byId.completeInvestigation();
+        byId.completeInvestigation(analystId);
         assertTrue(investigationDAO.updateInvestigation(byId));
 
         Investigation reloaded = investigationDAO.findInvestigationById(inv.getInvestigationId());
         assertEquals("Confirmed spoofed SPF/DKIM", reloaded.getFindings());
         assertTrue(reloaded.getNotes().contains("Blocked sender domain"));
         assertNotNull(reloaded.getCompletedAt());
+        assertEquals(Integer.valueOf(analystId), reloaded.getCompletedByUserId());
 
         List<Investigation> all = investigationDAO.findAllInvestigations();
         assertEquals(1, all.size());
+        assertEquals(1, investigationDAO.findCompletedInvestigations().size());
 
         // Analyst cannot be deleted while referenced by an investigation (ON DELETE RESTRICT)
         assertThrows(IllegalStateException.class, () -> userDAO.deleteUser(analystId));

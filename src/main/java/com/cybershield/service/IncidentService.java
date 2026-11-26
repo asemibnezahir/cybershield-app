@@ -271,6 +271,53 @@ public class IncidentService {
                 .toList();
     }
 
+    /**
+     * Searches accessible incidents by case-insensitive partial title match through IncidentDAO.
+     */
+    public List<Incident> searchIncidentsByTitle(String titleQuery) {
+        return searchIncidentsByTitle(requireSessionUser(), titleQuery);
+    }
+
+    /**
+     * Searches accessible incidents by case-insensitive partial title match through IncidentDAO.
+     */
+    public List<Incident> searchIncidentsByTitle(User actingUser, String titleQuery) {
+        requireActiveUser(actingUser);
+        if (actingUser.hasRole(UserRole.REPORTER)) {
+            return incidentDAO.findByTitleContainingAndReporterId(titleQuery, actingUser.getPersonId());
+        }
+        return incidentDAO.findByTitleContaining(titleQuery);
+    }
+
+    /**
+     * Searches accessible incidents for an exact numeric incident ID while preserving RBAC ownership.
+     */
+    public List<Incident> searchIncidentsById(int incidentId) {
+        return searchIncidentsById(requireSessionUser(), incidentId);
+    }
+
+    /**
+     * Searches accessible incidents for an exact numeric incident ID while preserving RBAC ownership.
+     */
+    public List<Incident> searchIncidentsById(User actingUser, int incidentId) {
+        requireActiveUser(actingUser);
+        if (incidentId <= 0) {
+            throw new IllegalArgumentException("Incident ID must be a positive integer.");
+        }
+        Incident found = incidentDAO.findIncidentById(incidentId);
+        if (found == null) {
+            return List.of();
+        }
+        if (actingUser.hasRole(UserRole.REPORTER)) {
+            boolean ownsIncident = incidentDAO.findByReporterId(actingUser.getPersonId()).stream()
+                    .anyMatch(inc -> inc.getIncidentId() == incidentId);
+            if (!ownsIncident) {
+                return List.of();
+            }
+        }
+        return List.of(found);
+    }
+
     private boolean validateIncident(Incident incident) {
         return incident != null
                 && incident.getTitle() != null && !incident.getTitle().isBlank()

@@ -91,22 +91,21 @@ public class ReportIncidentPanel extends JPanel {
      */
     public void initializeUI() {
         setLayout(new BorderLayout(0, 16));
-        setBackground(LoginFrame.BG_PRIMARY);
+        setBackground(ThemeManager.BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
 
-        JPanel header = new JPanel(new BorderLayout());
+        JPanel header = new JPanel(new BorderLayout(0, 4));
         header.setOpaque(false);
         JLabel title = new JLabel("Report Cyber Incident");
-        title.setFont(LoginFrame.FONT_TITLE);
-        title.setForeground(LoginFrame.TEXT_PRIMARY);
-        JLabel subtitle = new JLabel("Submit a phishing, malware, or unauthorized access event for automatic risk scoring");
-        subtitle.setFont(LoginFrame.FONT_BODY);
-        subtitle.setForeground(LoginFrame.TEXT_MUTED);
+        ThemeManager.styleTitleLabel(title);
+        JLabel subtitle = new JLabel(
+                "Submit a phishing, malware, or unauthorized access event for automatic risk scoring");
+        ThemeManager.styleSubtitleLabel(subtitle);
         header.add(title, BorderLayout.NORTH);
         header.add(subtitle, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
 
-        JPanel formCard = LoginFrame.createCardPanel();
+        JPanel formCard = ThemeManager.createGlassCard(ThemeManager.PRIMARY_GREEN, 14, new Insets(18, 22, 18, 22));
         formCard.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 8, 6, 8);
@@ -114,41 +113,41 @@ public class ReportIncidentPanel extends JPanel {
         gbc.anchor = GridBagConstraints.NORTHWEST;
 
         incidentTypeCombo = new JComboBox<>(new String[] { "PHISHING", "MALWARE", "UNAUTHORIZED_ACCESS" });
-        LoginFrame.styleComboBox(incidentTypeCombo);
+        ThemeManager.styleComboBox(incidentTypeCombo);
         incidentTypeCombo.addActionListener(e -> switchSubtypeCard());
 
-        LoginFrame.styleTextField(titleField);
-        LoginFrame.styleTextArea(descriptionArea);
-        LoginFrame.styleTextField(sourceField);
-        LoginFrame.styleTextField(assetField);
+        ThemeManager.styleTextField(titleField);
+        ThemeManager.styleTextArea(descriptionArea);
+        ThemeManager.styleTextField(sourceField);
+        ThemeManager.styleTextField(assetField);
 
-        LoginFrame.addFormRow(formCard, gbc, 0, "Incident Type:", incidentTypeCombo);
-        LoginFrame.addFormRow(formCard, gbc, 1, "Incident Title *:", titleField);
+        ThemeManager.addFormRow(formCard, gbc, 0, "Incident Type:", incidentTypeCombo);
+        ThemeManager.addFormRow(formCard, gbc, 1, "Incident Title *:", titleField);
 
         gbc.gridx = 0;
         gbc.gridy = 2;
         gbc.weightx = 0.35;
-        formCard.add(LoginFrame.createFieldLabel("Description *:"), gbc);
+        formCard.add(ThemeManager.createFieldLabel("Description *:"), gbc);
         gbc.gridx = 1;
         gbc.weightx = 0.65;
         gbc.fill = GridBagConstraints.BOTH;
         gbc.weighty = 0.4;
-        JScrollPane descScroll = LoginFrame.createDarkScrollPane(descriptionArea);
+        JScrollPane descScroll = ThemeManager.createDarkScrollPane(descriptionArea);
         formCard.add(descScroll, gbc);
 
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weighty = 0.0;
-        LoginFrame.addFormRow(formCard, gbc, 3, "Source Address (IP/Host):", sourceField);
-        LoginFrame.addFormRow(formCard, gbc, 4, "Affected Asset:", assetField);
+        ThemeManager.addFormRow(formCard, gbc, 3, "Source Address (IP/Host):", sourceField);
+        ThemeManager.addFormRow(formCard, gbc, 4, "Affected Asset:", assetField);
 
         // Subtype card container
         subtypeCardLayout = new CardLayout();
         subtypeCardsPanel = new JPanel(subtypeCardLayout);
         subtypeCardsPanel.setOpaque(false);
         subtypeCardsPanel.setBorder(BorderFactory.createTitledBorder(
-                BorderFactory.createLineBorder(LoginFrame.BORDER_COLOR),
+                BorderFactory.createLineBorder(ThemeManager.BORDER),
                 "Incident Type Details",
-                0, 0, LoginFrame.FONT_BOLD, LoginFrame.ACCENT_CYAN));
+                0, 0, ThemeManager.FONT_BOLD, ThemeManager.PRIMARY_GREEN));
 
         subtypeCardsPanel.add(buildPhishingCard(), "PHISHING");
         subtypeCardsPanel.add(buildMalwareCard(), "MALWARE");
@@ -162,22 +161,25 @@ public class ReportIncidentPanel extends JPanel {
         formCard.add(subtypeCardsPanel, gbc);
 
         resultBannerLabel = new JLabel("Submit an incident to compute risk score and severity.");
-        resultBannerLabel.setFont(LoginFrame.FONT_BOLD);
-        resultBannerLabel.setForeground(LoginFrame.TEXT_MUTED);
+        resultBannerLabel.setFont(ThemeManager.FONT_BOLD);
+        resultBannerLabel.setForeground(ThemeManager.TEXT_SECONDARY);
         gbc.gridy = 6;
         gbc.insets = new Insets(6, 8, 4, 8);
         formCard.add(resultBannerLabel, gbc);
 
-        add(LoginFrame.createDarkScrollPane(formCard), BorderLayout.CENTER);
+        JScrollPane formScroll = ThemeManager.createDarkScrollPane(formCard);
+        formScroll.setBorder(BorderFactory.createEmptyBorder());
+        formScroll.getViewport().setBackground(ThemeManager.BACKGROUND);
+        add(formScroll, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setOpaque(false);
         JButton clearBtn = new JButton("Clear Form");
-        LoginFrame.styleSecondaryButton(clearBtn);
+        ThemeManager.styleSecondaryButton(clearBtn);
         clearBtn.addActionListener(e -> clearFields());
 
         JButton submitBtn = new JButton("Submit Incident");
-        LoginFrame.stylePrimaryButton(submitBtn);
+        ThemeManager.stylePrimaryButton(submitBtn);
         submitBtn.addActionListener(e -> submitIncident());
 
         footer.add(clearBtn);
@@ -201,7 +203,7 @@ public class ReportIncidentPanel extends JPanel {
             if (saved) {
                 Severity sev = incident.getSeverity();
                 int score = incident.getRiskScore();
-                resultBannerLabel.setForeground(LoginFrame.severityColor(sev));
+                resultBannerLabel.setForeground(ThemeManager.severityColor(sev));
                 resultBannerLabel.setText(String.format(
                         "Submitted Incident #%d (%s) — Calculated Risk Score: %d/100 | Severity: %s",
                         incident.getIncidentId(), incident.getIncidentType(), score, sev));
@@ -215,7 +217,7 @@ public class ReportIncidentPanel extends JPanel {
                 showMessage("Failed to save incident.");
             }
         } catch (RuntimeException ex) {
-            resultBannerLabel.setForeground(LoginFrame.DANGER_RED);
+            resultBannerLabel.setForeground(ThemeManager.DANGER);
             resultBannerLabel.setText("Submission failed: " + ex.getMessage());
             if (dialogsEnabled) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Submission Error", JOptionPane.ERROR_MESSAGE);
@@ -228,7 +230,7 @@ public class ReportIncidentPanel extends JPanel {
      */
     public void clearFields() {
         clearFieldsKeepBanner();
-        resultBannerLabel.setForeground(LoginFrame.TEXT_MUTED);
+        resultBannerLabel.setForeground(ThemeManager.TEXT_SECONDARY);
         resultBannerLabel.setText("Submit an incident to compute risk score and severity.");
     }
 
@@ -297,13 +299,13 @@ public class ReportIncidentPanel extends JPanel {
         senderEmailField = new JTextField(24);
         suspiciousUrlField = new JTextField(24);
         emailSubjectField = new JTextField(24);
-        LoginFrame.styleTextField(senderEmailField);
-        LoginFrame.styleTextField(suspiciousUrlField);
-        LoginFrame.styleTextField(emailSubjectField);
+        ThemeManager.styleTextField(senderEmailField);
+        ThemeManager.styleTextField(suspiciousUrlField);
+        ThemeManager.styleTextField(emailSubjectField);
 
-        LoginFrame.addFormRow(panel, gbc, 0, "Sender Email:", senderEmailField);
-        LoginFrame.addFormRow(panel, gbc, 1, "Suspicious URL:", suspiciousUrlField);
-        LoginFrame.addFormRow(panel, gbc, 2, "Email Subject:", emailSubjectField);
+        ThemeManager.addFormRow(panel, gbc, 0, "Sender Email:", senderEmailField);
+        ThemeManager.addFormRow(panel, gbc, 1, "Suspicious URL:", suspiciousUrlField);
+        ThemeManager.addFormRow(panel, gbc, 2, "Email Subject:", emailSubjectField);
         return panel;
     }
 
@@ -315,13 +317,13 @@ public class ReportIncidentPanel extends JPanel {
         malwareNameField = new JTextField(24);
         malwareTypeField = new JTextField(24);
         infectedFilePathField = new JTextField(24);
-        LoginFrame.styleTextField(malwareNameField);
-        LoginFrame.styleTextField(malwareTypeField);
-        LoginFrame.styleTextField(infectedFilePathField);
+        ThemeManager.styleTextField(malwareNameField);
+        ThemeManager.styleTextField(malwareTypeField);
+        ThemeManager.styleTextField(infectedFilePathField);
 
-        LoginFrame.addFormRow(panel, gbc, 0, "Malware Name *:", malwareNameField);
-        LoginFrame.addFormRow(panel, gbc, 1, "Malware Type *:", malwareTypeField);
-        LoginFrame.addFormRow(panel, gbc, 2, "Infected File Path:", infectedFilePathField);
+        ThemeManager.addFormRow(panel, gbc, 0, "Malware Name *:", malwareNameField);
+        ThemeManager.addFormRow(panel, gbc, 1, "Malware Type *:", malwareTypeField);
+        ThemeManager.addFormRow(panel, gbc, 2, "Infected File Path:", infectedFilePathField);
         return panel;
     }
 
@@ -333,13 +335,13 @@ public class ReportIncidentPanel extends JPanel {
         accessTypeField = new JTextField(24);
         targetResourceField = new JTextField(24);
         attemptedByField = new JTextField(24);
-        LoginFrame.styleTextField(accessTypeField);
-        LoginFrame.styleTextField(targetResourceField);
-        LoginFrame.styleTextField(attemptedByField);
+        ThemeManager.styleTextField(accessTypeField);
+        ThemeManager.styleTextField(targetResourceField);
+        ThemeManager.styleTextField(attemptedByField);
 
-        LoginFrame.addFormRow(panel, gbc, 0, "Access Type *:", accessTypeField);
-        LoginFrame.addFormRow(panel, gbc, 1, "Target Resource *:", targetResourceField);
-        LoginFrame.addFormRow(panel, gbc, 2, "Attempted By:", attemptedByField);
+        ThemeManager.addFormRow(panel, gbc, 0, "Access Type *:", accessTypeField);
+        ThemeManager.addFormRow(panel, gbc, 1, "Target Resource *:", targetResourceField);
+        ThemeManager.addFormRow(panel, gbc, 2, "Attempted By:", attemptedByField);
         return panel;
     }
 

@@ -18,6 +18,7 @@ import com.cybershield.security.PasswordHasher;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDateTime;
+import com.cybershield.enums.UserRole;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -156,5 +157,34 @@ class AuthAndUserServiceTest {
         assertThrows(IllegalArgumentException.class, () -> new Reporter(
                 0, "Bad Email", "invalid-email@nodot", "555-0032",
                 "bademail", "hash", true, LocalDateTime.now(), null, "Acme"));
+
+        // Admin-only getUserDetails returns complete non-sensitive view across all roles
+        UserService.UserDetailsView adminDetails = userService.getUserDetails(admin, admin.getPersonId());
+        assertEquals("rootadmin", adminDetails.username());
+        assertEquals(UserRole.ADMIN, adminDetails.role());
+        assertEquals("SecOps", adminDetails.organizationOrDepartment());
+
+        UserService.UserDetailsView analystDetails = userService.getUserDetails(admin, analyst.getPersonId());
+        assertEquals("Alice SOC", analystDetails.fullName());
+        assertEquals("SOC", analystDetails.organizationOrDepartment());
+        assertEquals(null, analystDetails.lastLoginAt());
+
+        UserService.UserDetailsView reporterDetails = userService.getUserDetails(admin, reporter.getPersonId());
+        assertEquals("Acme", reporterDetails.organizationOrDepartment());
+        assertFalse(reporterDetails.active());
+
+        // Non-admin and unauthenticated callers are strictly rejected in Service Layer
+        assertThrows(SecurityException.class, () -> userService.getUserDetails(analyst, analyst.getPersonId()));
+        assertThrows(SecurityException.class, () -> userService.getUserDetails(reporter, reporter.getPersonId()));
+        assertThrows(SecurityException.class, () -> userService.getUserDetails(null, admin.getPersonId()));
+
+        authService.logout(authService.getCurrentUser());
+        assertNotNull(authService.login("alicesoc", "AnalystPass!2026"));
+        assertThrows(SecurityException.class, () -> userService.getUserDetails(analyst.getPersonId()));
+        authService.logout(analyst);
+
+        assertNotNull(authService.login("rootadmin", "RootSecret!2026"));
+        assertEquals("Alice SOC", userService.getUserDetails(analyst.getPersonId()).fullName());
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserDetails(admin, 99999));
     }
 }
