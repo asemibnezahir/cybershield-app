@@ -1,6 +1,9 @@
 package com.cybershield.dao;
 
 import com.cybershield.security.PasswordHasher;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -17,8 +20,11 @@ import java.util.function.Supplier;
  */
 public class DatabaseConnection {
 
-    private static final String DB_URL = "jdbc:sqlite:cybershield.db";
+    private static final String APP_DATA_DIR_NAME = "CyberShield";
+    private static final String DB_FILE_NAME = "cybershield.db";
+    private static final String SQLITE_PREFIX = "jdbc:sqlite:";
     private static final String DB_URL_PROPERTY = "cybershield.db.url";
+    private static final String LOCALAPPDATA_ENV = "LOCALAPPDATA";
     private static final int BUSY_TIMEOUT_MS = 5000;
 
     private static final String INIT_ADMIN_USERNAME_PROP = "cybershield.init.admin.username";
@@ -165,9 +171,45 @@ public class DatabaseConnection {
         return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
     }
 
+    static Path resolveDefaultDatabasePath(String localAppData, String userHome) {
+        if (localAppData != null && !localAppData.isBlank()) {
+            return Path.of(localAppData.trim(), APP_DATA_DIR_NAME, DB_FILE_NAME);
+        }
+        String fallbackHome = (userHome != null && !userHome.isBlank()) ? userHome.trim() : ".";
+        return Path.of(fallbackHome, ".cybershield", DB_FILE_NAME);
+    }
+
+    static String resolveDatabaseUrl(String configuredUrl, String localAppData, String userHome) {
+        if (configuredUrl != null && !configuredUrl.isBlank()) {
+            return configuredUrl.trim();
+        }
+        Path dbPath = resolveDefaultDatabasePath(localAppData, userHome).toAbsolutePath();
+        return SQLITE_PREFIX + dbPath;
+    }
+
+    private static void ensureParentDirectoryExists(String targetUrl) {
+        if (targetUrl == null || !targetUrl.startsWith(SQLITE_PREFIX)) {
+            return;
+        }
+        String pathPart = targetUrl.substring(SQLITE_PREFIX.length()).trim();
+        if (pathPart.isEmpty() || pathPart.startsWith(":memory:") || pathPart.startsWith("file:")) {
+            return;
+        }
+        Path parent = Path.of(pathPart).toAbsolutePath().getParent();
+        if (parent != null) {
+            try {
+                Files.createDirectories(parent);
+            } catch (IOException e) {
+                throw new IllegalStateException("Failed to create database directory: " + parent, e);
+            }
+        }
+    }
+
     private Connection createConnection() {
         String configuredUrl = System.getProperty(DB_URL_PROPERTY);
-        String targetUrl = (configuredUrl != null && !configuredUrl.isBlank()) ? configuredUrl.trim() : DB_URL;
+        String targetUrl = resolveDatabaseUrl(
+                configuredUrl, System.getenv(LOCALAPPDATA_ENV), System.getProperty("user.home"));
+        ensureParentDirectoryExists(targetUrl);
         try {
             Connection conn = DriverManager.getConnection(targetUrl);
             try (Statement stmt = conn.createStatement()) {

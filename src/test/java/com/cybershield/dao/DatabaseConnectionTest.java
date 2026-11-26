@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cybershield.security.PasswordHasher;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -260,5 +261,36 @@ class DatabaseConnectionTest {
             assertEquals("Legacy finding", rs.getString("findings"));
             assertEquals(null, rs.getObject("completed_by_user_id"));
         }
+    }
+
+    @Test
+    void resolvesLocalAppDataDefaultCreatesParentDirAndHonorsOverride(@TempDir Path tempDir) throws SQLException {
+        Path fakeLocalAppData = tempDir.resolve("LocalAppData");
+        Path fakeHome = tempDir.resolve("UserHome");
+
+        Path expectedDefault = fakeLocalAppData.resolve("CyberShield").resolve("cybershield.db").toAbsolutePath();
+        assertEquals(expectedDefault,
+                DatabaseConnection.resolveDefaultDatabasePath(fakeLocalAppData.toString(), fakeHome.toString()));
+
+        String defaultUrl = DatabaseConnection.resolveDatabaseUrl(null, fakeLocalAppData.toString(), fakeHome.toString());
+        assertEquals("jdbc:sqlite:" + expectedDefault, defaultUrl);
+        assertFalse(defaultUrl.contains("%LOCALAPPDATA%"));
+
+        // Fallback to ~/.cybershield when LOCALAPPDATA is unavailable
+        Path expectedFallback = fakeHome.resolve(".cybershield").resolve("cybershield.db").toAbsolutePath();
+        assertEquals(expectedFallback,
+                DatabaseConnection.resolveDefaultDatabasePath("  ", fakeHome.toString()));
+
+        // Configured cybershield.db.url overrides default while still creating missing parent directory
+        Path overrideDb = tempDir.resolve("custom-nested").resolve("override.db").toAbsolutePath();
+        String overrideUrl = "jdbc:sqlite:" + overrideDb;
+        assertEquals(overrideUrl, DatabaseConnection.resolveDatabaseUrl(overrideUrl, fakeLocalAppData.toString(), fakeHome.toString()));
+
+        System.setProperty("cybershield.db.url", overrideUrl);
+        dbConnection = new DatabaseConnection();
+        Connection conn = dbConnection.getConnection();
+        assertTrue(Files.isDirectory(overrideDb.getParent()));
+        assertTrue(Files.exists(overrideDb));
+        assertFalse(conn.isClosed());
     }
 }
