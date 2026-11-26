@@ -1,7 +1,7 @@
 package com.cybershield.service;
 
-import com.cybershield.dao.DatabaseConnection;
 import com.cybershield.dao.AuditLogDAO;
+import com.cybershield.dao.DatabaseConnection;
 import com.cybershield.dao.UserDAO;
 import com.cybershield.enums.UserRole;
 import com.cybershield.model.Admin;
@@ -68,7 +68,7 @@ public class AuthService {
             auditService.logAction(user, "LOGIN_DENIED", "Inactive account login attempt: " + user.getUsername());
             throw new SecurityException("Account is deactivated. Contact an administrator.");
         }
-        if (!vlidtCrdntls(username, password)) {
+        if (!passwordHasher.verifyPassword(password, user.getPasswordHash())) {
             auditService.logAction(user, "LOGIN_FAILED", "Invalid password for username: " + user.getUsername());
             return null;
         }
@@ -180,6 +180,15 @@ public class AuthService {
         return currentUser;
     }
 
+    /**
+     * Refreshes the in-memory session user if the given updated user matches the active session.
+     */
+    public void refreshSessionUser(User updatedUser) {
+        if (updatedUser != null && currentUser != null && currentUser.getPersonId() == updatedUser.getPersonId()) {
+            this.currentUser = updatedUser;
+        }
+    }
+
     private boolean vlidtCrdntls(String username, String password) {
         if (username == null || username.isBlank() || password == null || password.isEmpty()) {
             return false;
@@ -202,6 +211,9 @@ public class AuthService {
         target.changePassword(newHash);
         boolean updated = userDAO.updateUser(target);
         if (updated) {
+            if (currentUser != null && currentUser.getPersonId() == targetUserId) {
+                this.currentUser = target;
+            }
             auditService.logAction(actingUser, "CHANGE_PASSWORD",
                     "Updated password for user ID " + targetUserId);
         }

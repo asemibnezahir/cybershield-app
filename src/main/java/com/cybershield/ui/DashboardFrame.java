@@ -1,6 +1,5 @@
 package com.cybershield.ui;
 
-import com.cybershield.dao.DatabaseConnection;
 import com.cybershield.enums.IncidentStatus;
 import com.cybershield.enums.Severity;
 import com.cybershield.enums.UserRole;
@@ -57,12 +56,13 @@ public class DashboardFrame extends JFrame {
     private final JLabel totalIncidentLabel;
     private final JLabel totalUserLabel;
 
-    private final DatabaseConnection databaseConnection;
     private final AuthService authService;
     private final UserService userService;
     private final IncidentService incidentService;
     private final InvestigationService investigationService;
     private final AuditService auditService;
+    private final Runnable onLogoutCallback;
+    private final Runnable onExitCallback;
 
     private JPanel sidebarPanel;
     private JPanel contentCardsPanel;
@@ -87,20 +87,31 @@ public class DashboardFrame extends JFrame {
      * Parameterless constructor preserving UML signature.
      */
     public DashboardFrame() {
-        this(null, null, null, null, null, null, new DashboardService(), null);
+        this(null, null, null, null, null, new DashboardService(), null, null, null);
+    }
+
+    /**
+     * Dependency-injection constructor without explicit database/lifecycle callbacks.
+     */
+    public DashboardFrame(User currentUser,
+                          AuthService authService, UserService userService,
+                          IncidentService incidentService, InvestigationService investigationService,
+                          DashboardService dashboardService, AuditService auditService) {
+        this(currentUser, authService, userService, incidentService, investigationService,
+                dashboardService, auditService, null, null);
     }
 
     /**
      * Dependency-injection constructor wired from LoginFrame with authenticated user and shared services.
      */
-    public DashboardFrame(DatabaseConnection databaseConnection, User currentUser,
+    public DashboardFrame(User currentUser,
                           AuthService authService, UserService userService,
                           IncidentService incidentService, InvestigationService investigationService,
-                          DashboardService dashboardService, AuditService auditService) {
+                          DashboardService dashboardService, AuditService auditService,
+                          Runnable onLogoutCallback, Runnable onExitCallback) {
         if (dashboardService == null) {
             throw new IllegalArgumentException("DashboardService cannot be null.");
         }
-        this.databaseConnection = databaseConnection;
         this.currentUser = currentUser;
         this.authService = authService;
         this.userService = userService;
@@ -108,6 +119,8 @@ public class DashboardFrame extends JFrame {
         this.investigationService = investigationService;
         this.dashboardService = dashboardService;
         this.auditService = auditService;
+        this.onLogoutCallback = onLogoutCallback;
+        this.onExitCallback = onExitCallback;
 
         this.totalIncidentLabel = new JLabel("0");
         this.totalUserLabel = new JLabel("0");
@@ -136,8 +149,8 @@ public class DashboardFrame extends JFrame {
                             // Best-effort logout audit on window close.
                         }
                     }
-                    if (databaseConnection != null) {
-                        databaseConnection.closeConnection();
+                    if (onExitCallback != null) {
+                        onExitCallback.run();
                     }
                 }
             }
@@ -683,15 +696,17 @@ public class DashboardFrame extends JFrame {
     }
 
     private void reopenLoginFrame() {
-        if (authService != null && userService != null && incidentService != null
+        setVisible(false);
+        dispose();
+        if (onLogoutCallback != null) {
+            onLogoutCallback.run();
+        } else if (authService != null && userService != null && incidentService != null
                 && investigationService != null && auditService != null) {
             LoginFrame loginFrame = new LoginFrame(
-                    databaseConnection, authService, userService, incidentService,
+                    null, authService, userService, incidentService,
                     investigationService, dashboardService, auditService);
             loginFrame.setVisible(true);
         }
-        setVisible(false);
-        dispose();
     }
 
     // Package-private helpers for UI automated testing

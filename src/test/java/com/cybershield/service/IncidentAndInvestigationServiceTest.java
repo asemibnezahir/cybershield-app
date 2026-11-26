@@ -189,4 +189,59 @@ class IncidentAndInvestigationServiceTest {
         assertEquals("Confirmed trojan dropper hash", reloadedInv.getFindings());
         assertTrue(auditService.searchLogs(admin, "COMPLETE_INVESTIGATION").size() >= 1);
     }
+
+    @Test
+    void closedIncidentRestrictionsAndInvestigationTransactionRollback() {
+        PhishingIncident closedTarget = new PhishingIncident(0, "Closed Case", "Old phishing link",
+                IncidentStatus.OPEN, Severity.LOW, LocalDateTime.now(),
+                "198.51.100.20", "Mail Gateway", 0, "x@bad.test", "http://bad.test", "Subj");
+        assertTrue(incidentService.reportIncident(reporterA, closedTarget));
+        assertTrue(incidentService.updateIncidentStatus(admin, closedTarget.getIncidentId(), IncidentStatus.CLOSED));
+
+        // Cannot reopen CLOSED incident via updateIncidentStatus or updateIncident
+        assertThrows(IllegalStateException.class,
+                () -> incidentService.updateIncidentStatus(admin, closedTarget.getIncidentId(), IncidentStatus.OPEN));
+        PhishingIncident reopenedAttempt = new PhishingIncident(
+                closedTarget.getIncidentId(), "Closed Case", "Attempt reopen",
+                IncidentStatus.IN_PROGRESS, Severity.LOW, closedTarget.getReportedAt(),
+                "198.51.100.20", "Mail Gateway", 10, "x@bad.test", "http://bad.test", "Subj");
+        assertThrows(IllegalStateException.class,
+                () -> incidentService.updateIncident(admin, reopenedAttempt));
+        assertThrows(IllegalStateException.class,
+                () -> investigationService.startInvestigation(analyst, closedTarget.getIncidentId(), analyst.getPersonId()));
+
+        // Verify atomic rollback when startInvestigation fails on incident status update
+        MalwareIncident rollbackTarget = new MalwareIncident(0, "Rollback Target", "Test rollback",
+                IncidentStatus.OPEN, Severity.LOW, LocalDateTime.now(),
+                "10.0.0.77", "Server-X", 0, "Drop", "Trojan", "/tmp/x");
+        assertTrue(incidentService.reportIncident(reporterA, rollbackTarget));
+
+        Connection conn = dbConnection.getConnection();
+        IncidentDAO failingUpdateIncidentDAO = new IncidentDAO(conn) {
+            @Override
+            public boolean updateIncident(Incident incident) {
+                throw new IllegalStateException("Simulated failure during incident update");
+            }
+        };
+        InvestigationDAO invDao = new InvestigationDAO(conn);
+        UserDAO userDao = new UserDAO(conn);
+        InvestigationService rollbackService = new InvestigationService(
+                invDao, failingUpdateIncidentDAO, userDao, auditService, authService);
+
+        assertThrows(IllegalStateException.class, () -> rollbackService.startInvestigation(
+                analyst, rollbackTarget.getIncidentId(), analyst.getPersonId()));
+        assertEquals(0, invDao.findAllInvestigations().size());
+        assertEquals(IncidentStatus.OPEN,
+                incidentService.getIncidentById(admin, rollbackTarget.getIncidentId()).getStatus());
+
+        // Start normally, then verify atomic rollback on completeInvestigation failure
+        Investigation started = investigationService.startInvestigation(
+                analyst, rollbackTarget.getIncidentId(), analyst.getPersonId());
+        assertThrows(IllegalStateException.class,
+                () -> rollbackService.completeInvestigation(analyst, started.getInvestigationId()));
+        Investigation afterFailedComplete = invDao.findInvestigationById(started.getInvestigationId());
+        assertEquals(null, afterFailedComplete.getCompletedAt());
+        assertEquals(IncidentStatus.IN_PROGRESS,
+                incidentService.getIncidentById(admin, rollbackTarget.getIncidentId()).getStatus());
+    }
 }

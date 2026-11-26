@@ -73,8 +73,9 @@ public class UserService {
         if (!validateUser(user)) {
             throw new IllegalArgumentException("Invalid user data provided.");
         }
+        ensureUniqueCredentials(user, 0);
         ensurePasswordHashed(user);
-        boolean saved = userDAO.saveUser(user);
+        boolean saved = persistNewUser(user);
         if (saved) {
             auditService.logAction(actingUser, "CREATE_USER",
                     "Created user '" + user.getUsername() + "' with role " + user.getRole());
@@ -95,7 +96,8 @@ public class UserService {
         if (!validateUser(user)) {
             throw new IllegalArgumentException("Invalid user data provided.");
         }
-        boolean saved = userDAO.saveUser(user);
+        ensureUniqueCredentials(user, 0);
+        boolean saved = persistNewUser(user);
         if (saved) {
             auditService.logAction(actingUser, "CREATE_USER",
                     "Created user '" + user.getUsername() + "' with role " + user.getRole());
@@ -125,9 +127,13 @@ public class UserService {
         if (existing.hasRole(UserRole.ADMIN) && (!user.isActive() || !user.hasRole(UserRole.ADMIN))) {
             ensureNotLastActiveAdmin(existing.getPersonId());
         }
+        ensureUniqueCredentials(user, user.getPersonId());
         ensurePasswordHashed(user);
-        boolean updated = userDAO.updateUser(user);
+        boolean updated = persistUpdatedUser(user);
         if (updated) {
+            if (authService != null) {
+                authService.refreshSessionUser(user);
+            }
             auditService.logAction(actingUser, "UPDATE_USER",
                     "Updated user ID " + user.getPersonId() + " (" + user.getUsername() + ")");
         }
@@ -281,10 +287,59 @@ public class UserService {
                 .toList();
     }
 
+    private void ensureUniqueCredentials(User candidate, int excludedUserId) {
+        String targetUsername = candidate.getUsername().trim();
+        String targetEmail = candidate.getEmail().trim();
+        for (User existing : userDAO.findAllUsers()) {
+            if (existing.getPersonId() == excludedUserId) {
+                continue;
+            }
+            if (existing.getUsername().equalsIgnoreCase(targetUsername)) {
+                throw new IllegalArgumentException("Username '" + targetUsername + "' is already in use.");
+            }
+            if (existing.getEmail().equalsIgnoreCase(targetEmail)) {
+                throw new IllegalArgumentException("Email '" + targetEmail + "' is already registered.");
+            }
+        }
+    }
+
+    private boolean persistNewUser(User user) {
+        try {
+            return userDAO.saveUser(user);
+        } catch (IllegalStateException ex) {
+            throw translateConstraintFailure(ex);
+        }
+    }
+
+    private boolean persistUpdatedUser(User user) {
+        try {
+            return userDAO.updateUser(user);
+        } catch (IllegalStateException ex) {
+            throw translateConstraintFailure(ex);
+        }
+    }
+
+    private static RuntimeException translateConstraintFailure(IllegalStateException ex) {
+        String msg = ex.getMessage();
+        if (msg != null && msg.contains("UNIQUE constraint failed")) {
+            if (msg.contains("users.username")) {
+                return new IllegalArgumentException("Username is already in use.", ex);
+            }
+            if (msg.contains("users.email")) {
+                return new IllegalArgumentException("Email address is already registered.", ex);
+            }
+            if (msg.contains("users.staff_id")) {
+                return new IllegalArgumentException("Staff ID is already assigned to another user.", ex);
+            }
+            return new IllegalArgumentException("User violates a uniqueness constraint.", ex);
+        }
+        return ex;
+    }
+
     private boolean validateUser(User user) {
         return user != null
                 && user.getFullName() != null && !user.getFullName().isBlank()
-                && user.getEmail() != null && user.getEmail().contains("@")
+                && user.getEmail() != null && !user.getEmail().isBlank()
                 && user.getContactNumber() != null && !user.getContactNumber().isBlank()
                 && user.getUsername() != null && !user.getUsername().isBlank()
                 && user.getPasswordHash() != null && !user.getPasswordHash().isBlank()

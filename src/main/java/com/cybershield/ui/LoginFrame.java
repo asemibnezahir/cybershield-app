@@ -470,15 +470,27 @@ public class LoginFrame extends JFrame {
     }
 
     private void openDashboardForUser(User authenticated) {
+        Runnable reopenLogin = () -> {
+            LoginFrame nextLogin = new LoginFrame(
+                    databaseConnection, authService, userService, incidentService,
+                    investigationService, dashboardService, auditService);
+            nextLogin.setVisible(true);
+        };
+        Runnable closeDbOnExit = () -> {
+            if (databaseConnection != null) {
+                databaseConnection.closeConnection();
+            }
+        };
         this.activeDashboardFrame = new DashboardFrame(
-                databaseConnection,
                 authenticated,
                 authService,
                 userService,
                 incidentService,
                 investigationService,
                 dashboardService,
-                auditService);
+                auditService,
+                reopenLogin,
+                closeDbOnExit);
         this.activeDashboardFrame.setVisible(true);
         setVisible(false);
         dispose();

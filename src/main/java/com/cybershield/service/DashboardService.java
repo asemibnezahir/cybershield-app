@@ -23,6 +23,8 @@ public class DashboardService {
     private final UserDAO userDAO;
     private final AuthService authService;
 
+    private final Map<IncidentStatus, Integer> cachedStatusCounts = new EnumMap<>(IncidentStatus.class);
+    private final Map<Severity, Integer> cachedSeverityCounts = new EnumMap<>(Severity.class);
     private int cachedTotalIncidents;
     private int cachedTotalUsers;
 
@@ -82,14 +84,7 @@ public class DashboardService {
      */
     public Map<IncidentStatus, Integer> getIncidentCountByStatus(User actingUser) {
         requireActiveUser(actingUser);
-        Map<IncidentStatus, Integer> counts = new EnumMap<>(IncidentStatus.class);
-        for (IncidentStatus status : IncidentStatus.values()) {
-            counts.put(status, 0);
-        }
-        for (Incident incident : loadScopedIncidents(actingUser)) {
-            counts.merge(incident.getStatus(), 1, Integer::sum);
-        }
-        return counts;
+        return countByStatus(loadScopedIncidents(actingUser));
     }
 
     /**
@@ -104,14 +99,7 @@ public class DashboardService {
      */
     public Map<Severity, Integer> getIncidentCountBySeverity(User actingUser) {
         requireActiveUser(actingUser);
-        Map<Severity, Integer> counts = new EnumMap<>(Severity.class);
-        for (Severity severity : Severity.values()) {
-            counts.put(severity, 0);
-        }
-        for (Incident incident : loadScopedIncidents(actingUser)) {
-            counts.merge(incident.getSeverity(), 1, Integer::sum);
-        }
-        return counts;
+        return countBySeverity(loadScopedIncidents(actingUser));
     }
 
     /**
@@ -140,28 +128,63 @@ public class DashboardService {
     }
 
     /**
-     * Computes a summary map of dashboard metrics scoped to the acting user's permissions.
+     * Computes a summary map of dashboard metrics in a single scoped pass over the database.
      */
     public Map<String, Integer> getDashboardSummary(User actingUser) {
         requireActiveUser(actingUser);
-        calculateStatistics();
+        calculateStatisticsFor(actingUser);
+
         Map<String, Integer> summary = new LinkedHashMap<>();
-        summary.put("totalIncidents", getTotalIncidents(actingUser));
+        summary.put("totalIncidents", cachedTotalIncidents);
         if (!actingUser.hasRole(UserRole.REPORTER)) {
-            summary.put("totalUsers", getTotalUsers(actingUser));
+            summary.put("totalUsers", cachedTotalUsers);
         }
-        for (Map.Entry<IncidentStatus, Integer> entry : getIncidentCountByStatus(actingUser).entrySet()) {
+        for (Map.Entry<IncidentStatus, Integer> entry : cachedStatusCounts.entrySet()) {
             summary.put("status." + entry.getKey().name(), entry.getValue());
         }
-        for (Map.Entry<Severity, Integer> entry : getIncidentCountBySeverity(actingUser).entrySet()) {
+        for (Map.Entry<Severity, Integer> entry : cachedSeverityCounts.entrySet()) {
             summary.put("severity." + entry.getKey().name(), entry.getValue());
         }
         return summary;
     }
 
     private void calculateStatistics() {
-        this.cachedTotalIncidents = incidentDAO.findAllIncidents().size();
-        this.cachedTotalUsers = userDAO.findAllUsers().size();
+        User sessionUser = requireSessionUser();
+        if (sessionUser != null && sessionUser.isActive()) {
+            calculateStatisticsFor(sessionUser);
+        }
+    }
+
+    private void calculateStatisticsFor(User actingUser) {
+        List<Incident> scoped = loadScopedIncidents(actingUser);
+        this.cachedTotalIncidents = scoped.size();
+        this.cachedStatusCounts.clear();
+        this.cachedStatusCounts.putAll(countByStatus(scoped));
+        this.cachedSeverityCounts.clear();
+        this.cachedSeverityCounts.putAll(countBySeverity(scoped));
+        this.cachedTotalUsers = actingUser.hasRole(UserRole.REPORTER) ? 0 : userDAO.findAllUsers().size();
+    }
+
+    private static Map<IncidentStatus, Integer> countByStatus(List<Incident> incidents) {
+        Map<IncidentStatus, Integer> counts = new EnumMap<>(IncidentStatus.class);
+        for (IncidentStatus status : IncidentStatus.values()) {
+            counts.put(status, 0);
+        }
+        for (Incident incident : incidents) {
+            counts.merge(incident.getStatus(), 1, Integer::sum);
+        }
+        return counts;
+    }
+
+    private static Map<Severity, Integer> countBySeverity(List<Incident> incidents) {
+        Map<Severity, Integer> counts = new EnumMap<>(Severity.class);
+        for (Severity severity : Severity.values()) {
+            counts.put(severity, 0);
+        }
+        for (Incident incident : incidents) {
+            counts.merge(incident.getSeverity(), 1, Integer::sum);
+        }
+        return counts;
     }
 
     private List<Incident> loadScopedIncidents(User actingUser) {

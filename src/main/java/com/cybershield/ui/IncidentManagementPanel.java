@@ -53,6 +53,7 @@ public class IncidentManagementPanel extends JPanel {
     private JComboBox<String> statusFilterCombo;
     private JButton updateButton;
     private List<Incident> displayedIncidents = new ArrayList<>();
+    private boolean updatingFilters;
 
     /**
      * Parameterless constructor preserving UML signature.
@@ -107,11 +108,19 @@ public class IncidentManagementPanel extends JPanel {
 
         severityFilterCombo = new JComboBox<>(new String[] { "ALL", "LOW", "MEDIUM", "HIGH", "CRITICAL" });
         LoginFrame.styleComboBox(severityFilterCombo);
-        severityFilterCombo.addActionListener(e -> filterBySeverity());
+        severityFilterCombo.addActionListener(e -> {
+            if (!updatingFilters) {
+                filterBySeverity();
+            }
+        });
 
         statusFilterCombo = new JComboBox<>(new String[] { "ALL", "OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED" });
         LoginFrame.styleComboBox(statusFilterCombo);
-        statusFilterCombo.addActionListener(e -> filterByStatus());
+        statusFilterCombo.addActionListener(e -> {
+            if (!updatingFilters) {
+                filterByStatus();
+            }
+        });
 
         JButton clearBtn = new JButton("Reset");
         LoginFrame.styleSecondaryButton(clearBtn);
@@ -232,55 +241,62 @@ public class IncidentManagementPanel extends JPanel {
     }
 
     /**
-     * Searches accessible incidents matching the search field text.
+     * Searches accessible incidents matching the search field text and active filters.
      */
     public void searchIncident() {
-        if (currentUser == null) {
-            return;
-        }
-        try {
-            displayedIncidents = incidentService.searchIncidents(currentUser, searchField.getText());
-            refreshTable();
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Search Error", JOptionPane.ERROR_MESSAGE);
-        }
+        applyCombinedFilters();
     }
 
     /**
-     * Filters displayed incidents by selected Severity.
+     * Filters displayed incidents by selected Severity combined with active search/status filters.
      */
     public void filterBySeverity() {
-        String choice = (String) severityFilterCombo.getSelectedItem();
-        if (choice == null || "ALL".equals(choice)) {
-            loadIncidents();
-            return;
-        }
-        try {
-            Severity severity = Severity.valueOf(choice);
-            displayedIncidents = (currentUser != null)
-                    ? incidentService.getIncidentsBySeverity(currentUser, severity)
-                    : incidentService.getIncidentsBySeverity(severity);
-            refreshTable();
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Filter Error", JOptionPane.ERROR_MESSAGE);
-        }
+        applyCombinedFilters();
     }
 
     /**
-     * Filters displayed incidents by selected IncidentStatus.
+     * Filters displayed incidents by selected IncidentStatus combined with active search/severity filters.
      */
     public void filterByStatus() {
-        String choice = (String) statusFilterCombo.getSelectedItem();
-        if (choice == null || "ALL".equals(choice)) {
-            loadIncidents();
-            return;
-        }
-        if (currentUser == null) {
-            return;
-        }
+        applyCombinedFilters();
+    }
+
+    private void applyCombinedFilters() {
+        String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        String sevChoice = (String) severityFilterCombo.getSelectedItem();
+        String statusChoice = (String) statusFilterCombo.getSelectedItem();
+        boolean hasSev = sevChoice != null && !"ALL".equals(sevChoice);
+        boolean hasStatus = statusChoice != null && !"ALL".equals(statusChoice);
+
         try {
-            IncidentStatus status = IncidentStatus.valueOf(choice);
-            displayedIncidents = incidentService.getIncidentsByStatus(currentUser, status);
+            if (currentUser == null) {
+                if (hasSev && !hasStatus && query.isEmpty()) {
+                    displayedIncidents = incidentService.getIncidentsBySeverity(Severity.valueOf(sevChoice));
+                } else {
+                    displayedIncidents = incidentService.getAllIncidents();
+                }
+            } else if (!query.isEmpty()) {
+                displayedIncidents = incidentService.searchIncidents(currentUser, query);
+            } else if (hasSev && !hasStatus) {
+                displayedIncidents = incidentService.getIncidentsBySeverity(currentUser, Severity.valueOf(sevChoice));
+            } else if (hasStatus && !hasSev) {
+                displayedIncidents = incidentService.getIncidentsByStatus(currentUser, IncidentStatus.valueOf(statusChoice));
+            } else {
+                displayedIncidents = incidentService.getAllIncidents(currentUser);
+            }
+
+            if (hasSev) {
+                Severity targetSev = Severity.valueOf(sevChoice);
+                displayedIncidents = displayedIncidents.stream()
+                        .filter(inc -> inc.getSeverity() == targetSev)
+                        .toList();
+            }
+            if (hasStatus) {
+                IncidentStatus targetStatus = IncidentStatus.valueOf(statusChoice);
+                displayedIncidents = displayedIncidents.stream()
+                        .filter(inc -> inc.getStatus() == targetStatus)
+                        .toList();
+            }
             refreshTable();
         } catch (RuntimeException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Filter Error", JOptionPane.ERROR_MESSAGE);
@@ -305,9 +321,14 @@ public class IncidentManagementPanel extends JPanel {
     }
 
     private void clearFields() {
-        searchField.setText("");
-        severityFilterCombo.setSelectedIndex(0);
-        statusFilterCombo.setSelectedIndex(0);
+        updatingFilters = true;
+        try {
+            searchField.setText("");
+            severityFilterCombo.setSelectedIndex(0);
+            statusFilterCombo.setSelectedIndex(0);
+        } finally {
+            updatingFilters = false;
+        }
     }
 
     private Incident getSelectedIncident() {

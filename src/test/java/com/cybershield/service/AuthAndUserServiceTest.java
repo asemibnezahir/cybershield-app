@@ -78,8 +78,9 @@ class AuthAndUserServiceTest {
         assertNotNull(loggedIn.getLastLoginAt());
         assertEquals(loggedIn.getPersonId(), authService.getCurrentUser().getPersonId());
 
-        // UML cngPass works for authenticated session user & persists across DB restart
+        // UML cngPass works for authenticated session user, refreshes session user & persists across DB restart
         assertTrue(authService.cngPass(loggedIn.getPersonId(), "NewAdminSecret!2026"));
+        assertTrue(hasher.verifyPassword("NewAdminSecret!2026", authService.getCurrentUser().getPasswordHash()));
         authService.logout(loggedIn);
         assertNull(authService.getCurrentUser());
 
@@ -137,5 +138,23 @@ class AuthAndUserServiceTest {
         assertFalse(auditService.getAllAuditLogs(admin).isEmpty());
         assertThrows(SecurityException.class, () -> auditService.getAllAuditLogs(analyst));
         assertThrows(SecurityException.class, () -> auditService.getAllAuditLogs(reporter));
+
+        // Duplicate username and email produce clear validation errors
+        Reporter dupUsername = new Reporter(0, "Dup User", "unique_dup@acme.local", "555-0030",
+                "alicesoc", "placeholder", true, LocalDateTime.now(), null, "Acme");
+        IllegalArgumentException dupUserEx = assertThrows(IllegalArgumentException.class,
+                () -> userService.createUser(admin, dupUsername, "ValidPass!2026"));
+        assertTrue(dupUserEx.getMessage().contains("Username"));
+
+        Reporter dupEmail = new Reporter(0, "Dup Email", "alice@cybershield.local", "555-0031",
+                "uniqueuser2", "placeholder", true, LocalDateTime.now(), null, "Acme");
+        IllegalArgumentException dupEmailEx = assertThrows(IllegalArgumentException.class,
+                () -> userService.createUser(admin, dupEmail, "ValidPass!2026"));
+        assertTrue(dupEmailEx.getMessage().contains("Email"));
+
+        // Invalid email format rejected at domain level
+        assertThrows(IllegalArgumentException.class, () -> new Reporter(
+                0, "Bad Email", "invalid-email@nodot", "555-0032",
+                "bademail", "hash", true, LocalDateTime.now(), null, "Acme"));
     }
 }

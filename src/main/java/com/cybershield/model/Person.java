@@ -1,9 +1,13 @@
 package com.cybershield.model;
 
+import java.util.regex.Pattern;
+
 /**
  * Abstract base entity representing a person in the CyberShield system.
  */
 public abstract class Person {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private int personId;
     private String fullName;
@@ -59,8 +63,8 @@ public abstract class Person {
     }
 
     private void setEmail(String email) {
-        if (email == null || email.isBlank() || !email.contains("@")) {
-            throw new IllegalArgumentException("A valid email address is required.");
+        if (email == null || !EMAIL_PATTERN.matcher(email.trim()).matches()) {
+            throw new IllegalArgumentException("A valid email address is required (e.g. user@domain.com).");
         }
         this.email = email.trim();
     }

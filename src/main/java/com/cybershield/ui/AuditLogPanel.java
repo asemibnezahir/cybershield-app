@@ -144,36 +144,44 @@ public class AuditLogPanel extends JPanel {
     }
 
     /**
-     * Searches audit logs by keyword across action, details, and user ID.
+     * Searches audit logs by keyword combined with the active action filter.
      */
     public void searchLogs() {
-        if (currentUser == null) {
-            return;
-        }
-        try {
-            displayedLogs = auditService.searchLogs(currentUser, searchField.getText());
-            refreshTable();
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Search Error", JOptionPane.ERROR_MESSAGE);
-        }
+        applyCombinedFilters();
     }
 
     /**
-     * Filters audit logs by the selected action name.
+     * Filters audit logs by the selected action name combined with the active search query.
      */
     public void filterByAction() {
+        applyCombinedFilters();
+    }
+
+    private void applyCombinedFilters() {
+        String query = searchField.getText() != null ? searchField.getText().trim() : "";
         String selectedAction = (String) actionFilterCombo.getSelectedItem();
-        if (selectedAction == null || "ALL".equals(selectedAction)) {
-            loadAuditLogs();
-            return;
-        }
+        boolean hasAction = selectedAction != null && !"ALL".equals(selectedAction);
+
         try {
-            displayedLogs = (currentUser != null)
-                    ? auditService.getLogsByAction(currentUser, selectedAction)
-                    : auditService.getLogsByAction(selectedAction);
+            if (currentUser == null) {
+                displayedLogs = hasAction
+                        ? auditService.getLogsByAction(selectedAction)
+                        : auditService.getAllAuditLogs();
+            } else if (!query.isEmpty()) {
+                displayedLogs = auditService.searchLogs(currentUser, query);
+                if (hasAction) {
+                    displayedLogs = displayedLogs.stream()
+                            .filter(log -> selectedAction.equals(log.getAction()))
+                            .toList();
+                }
+            } else if (hasAction) {
+                displayedLogs = auditService.getLogsByAction(currentUser, selectedAction);
+            } else {
+                displayedLogs = auditService.getAllAuditLogs(currentUser);
+            }
             refreshTable();
         } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Filter Error", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Audit Filter Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 

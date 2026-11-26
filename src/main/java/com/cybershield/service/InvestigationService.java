@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Service managing incident investigations, findings, notes, report generation, and status transitions.
+ * Service managing incident investigations, findings, notes, report generation, and atomic status transitions.
  */
 public class InvestigationService {
 
@@ -74,7 +74,7 @@ public class InvestigationService {
     }
 
     /**
-     * Starts a new investigation for an incident and moves the incident status to IN_PROGRESS.
+     * Atomically creates a new investigation and transitions an OPEN incident to IN_PROGRESS.
      */
     public Investigation startInvestigation(User actingUser, int incidentId, int analystId) {
         requireStaff(actingUser);
@@ -106,19 +106,25 @@ public class InvestigationService {
             throw new IllegalStateException("Incident ID " + incidentId + " already has an active investigation.");
         }
 
-        Investigation investigation = new Investigation(
-                0, incidentId, analystId, "", "", LocalDateTime.now(), null);
-        investigationDAO.saveInvestigation(investigation);
+        return DatabaseConnection.executeInTransaction(investigationDAO.getConnection(), () -> {
+            Investigation investigation = new Investigation(
+                    0, incidentId, analystId, "", "", LocalDateTime.now(), null);
+            if (!investigationDAO.saveInvestigation(investigation)) {
+                throw new IllegalStateException("Failed to persist investigation.");
+            }
 
-        if (incident.getStatus() == IncidentStatus.OPEN) {
-            incident.updateStatus(IncidentStatus.IN_PROGRESS);
-            incidentDAO.updateIncident(incident);
-        }
+            if (incident.getStatus() == IncidentStatus.OPEN) {
+                incident.updateStatus(IncidentStatus.IN_PROGRESS);
+                if (!incidentDAO.updateIncident(incident)) {
+                    throw new IllegalStateException("Failed to transition incident ID " + incidentId + " to IN_PROGRESS.");
+                }
+            }
 
-        auditService.logAction(actingUser, "START_INVESTIGATION",
-                "Started investigation ID " + investigation.getInvestigationId()
-                        + " for incident ID " + incidentId + " (analystId=" + analystId + ")");
-        return investigation;
+            auditService.logAction(actingUser, "START_INVESTIGATION",
+                    "Started investigation ID " + investigation.getInvestigationId()
+                            + " for incident ID " + incidentId + " (analystId=" + analystId + ")");
+            return investigation;
+        });
     }
 
     /**
@@ -168,27 +174,37 @@ public class InvestigationService {
     }
 
     /**
-     * Completes an open investigation and resolves the linked incident if not already closed.
+     * Atomically completes an open investigation and resolves the linked incident.
      */
     public boolean completeInvestigation(User actingUser, int investigationId) {
         requireStaff(actingUser);
         if (!validateInvestigation(investigationId)) {
             throw new IllegalArgumentException("Investigation ID " + investigationId + " does not exist.");
         }
-        Investigation inv = investigationDAO.findInvestigationById(investigationId);
-        inv.completeInvestigation();
-        boolean updated = investigationDAO.updateInvestigation(inv);
 
-        if (updated) {
-            Incident linked = incidentDAO.findIncidentById(inv.getIncidentId());
-            if (linked != null && linked.getStatus() != IncidentStatus.CLOSED) {
-                linked.updateStatus(IncidentStatus.RESOLVED);
-                incidentDAO.updateIncident(linked);
+        return DatabaseConnection.executeInTransaction(investigationDAO.getConnection(), () -> {
+            Investigation inv = investigationDAO.findInvestigationById(investigationId);
+            inv.completeInvestigation();
+            if (!investigationDAO.updateInvestigation(inv)) {
+                return false;
             }
+
+            Incident linked = incidentDAO.findIncidentById(inv.getIncidentId());
+            if (linked == null) {
+                throw new IllegalStateException("Linked incident ID " + inv.getIncidentId() + " not found.");
+            }
+            if (linked.getStatus() != IncidentStatus.CLOSED) {
+                linked.updateStatus(IncidentStatus.RESOLVED);
+                if (!incidentDAO.updateIncident(linked)) {
+                    throw new IllegalStateException(
+                            "Failed to transition linked incident ID " + linked.getIncidentId() + " to RESOLVED.");
+                }
+            }
+
             auditService.logAction(actingUser, "COMPLETE_INVESTIGATION",
                     "Completed investigation ID " + investigationId + " for incident ID " + inv.getIncidentId());
-        }
-        return updated;
+            return true;
+        });
     }
 
     /**

@@ -54,7 +54,7 @@ public class UserDAO {
                     role, is_active, created_at, last_login_at, staff_id, department, organization_name
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        boolean originalAutoCommit = beginTransactionIfNeeded();
+        boolean startedHere = DatabaseConnection.beginTransactionIfNeeded(connection);
         try (PreparedStatement pstmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             bindUserFields(pstmt, user, false);
             int affected = pstmt.executeUpdate();
@@ -64,16 +64,16 @@ public class UserDAO {
                         user.assignGeneratedId(keys.getInt(1));
                     }
                 }
-                commitIfStarted(originalAutoCommit);
+                DatabaseConnection.commitIfStarted(connection, startedHere);
                 return true;
             }
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             return false;
         } catch (SQLException e) {
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             throw new IllegalStateException("Failed to save user: " + e.getMessage(), e);
         } finally {
-            restoreAutoCommit(originalAutoCommit);
+            DatabaseConnection.restoreAutoCommit(connection, startedHere);
         }
     }
 
@@ -177,8 +177,8 @@ public class UserDAO {
         String passwordHash = rs.getString("password_hash");
         UserRole role = UserRole.valueOf(rs.getString("role"));
         boolean active = rs.getInt("is_active") == 1;
-        LocalDateTime createdAt = parseDateTime(rs.getString("created_at"));
-        LocalDateTime lastLoginAt = parseDateTime(rs.getString("last_login_at"));
+        LocalDateTime createdAt = DatabaseConnection.parseDateTime(rs.getString("created_at"));
+        LocalDateTime lastLoginAt = DatabaseConnection.parseDateTime(rs.getString("last_login_at"));
 
         switch (role) {
             case ADMIN -> {
@@ -229,12 +229,12 @@ public class UserDAO {
             } else {
                 pstmt.setNull(idx++, Types.INTEGER);
             }
-            setNullableString(pstmt, idx++, staff.getDepartment());
+            DatabaseConnection.setNullableString(pstmt, idx++, staff.getDepartment());
             pstmt.setNull(idx++, Types.VARCHAR);
         } else if (user instanceof Reporter reporter) {
             pstmt.setNull(idx++, Types.INTEGER);
             pstmt.setNull(idx++, Types.VARCHAR);
-            setNullableString(pstmt, idx++, reporter.getOrganizationName());
+            DatabaseConnection.setNullableString(pstmt, idx++, reporter.getOrganizationName());
         } else {
             pstmt.setNull(idx++, Types.INTEGER);
             pstmt.setNull(idx++, Types.VARCHAR);
@@ -270,57 +270,7 @@ public class UserDAO {
         }
     }
 
-    private static void setNullableString(PreparedStatement pstmt, int index, String value) throws SQLException {
-        if (value != null && !value.isBlank()) {
-            pstmt.setString(index, value.trim());
-        } else {
-            pstmt.setNull(index, Types.VARCHAR);
-        }
-    }
-
-    private static LocalDateTime parseDateTime(String value) {
-        return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
-    }
-
     private static String nonBlankOrFallback(String value, String fallback) {
         return (value != null && !value.isBlank()) ? value : fallback;
-    }
-
-    private boolean beginTransactionIfNeeded() {
-        try {
-            boolean original = connection.getAutoCommit();
-            if (original) {
-                connection.setAutoCommit(false);
-            }
-            return original;
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to start database transaction.", e);
-        }
-    }
-
-    private void commitIfStarted(boolean originalAutoCommit) throws SQLException {
-        if (originalAutoCommit) {
-            connection.commit();
-        }
-    }
-
-    private void rollbackIfStarted(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.rollback();
-            } catch (SQLException ignored) {
-                // Preserve primary failure.
-            }
-        }
-    }
-
-    private void restoreAutoCommit(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.setAutoCommit(true);
-            } catch (SQLException ignored) {
-                // Best-effort restore.
-            }
-        }
     }
 }

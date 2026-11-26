@@ -353,8 +353,15 @@ public class UserManagementPanel extends JPanel {
                 String rawPass = new String(pwChars);
                 UserRole role = (UserRole) roleCombo.getSelectedItem();
                 int staffId = 0;
-                if (!staffIdFld.getText().isBlank()) {
-                    staffId = Integer.parseInt(staffIdFld.getText().trim());
+                String rawStaffId = staffIdFld.getText() != null ? staffIdFld.getText().trim() : "";
+                if (!rawStaffId.isEmpty() && role != UserRole.REPORTER) {
+                    if (!rawStaffId.matches("\\d+")) {
+                        throw new IllegalArgumentException("Staff ID must be a positive whole number.");
+                    }
+                    staffId = Integer.parseInt(rawStaffId);
+                    if (staffId <= 0) {
+                        throw new IllegalArgumentException("Staff ID must be greater than zero.");
+                    }
                 }
                 int id = isEdit ? existing.getPersonId() : 0;
                 boolean active = !isEdit || existing.isActive();

@@ -137,7 +137,7 @@ class SwingUITest {
         // 1. Reporter logs in -> verifies RBAC navigation & submits all 3 incident types via ReportIncidentPanel
         authService.login("bob", "BobPass!2026");
         SwingUtilities.invokeAndWait(() -> {
-            DashboardFrame dash = new DashboardFrame(dbConnection, authService.getCurrentUser(),
+            DashboardFrame dash = new DashboardFrame(authService.getCurrentUser(),
                     authService, userService, incidentService, investigationService, dashboardService, auditService);
             dash.setDialogsEnabled(false);
 
@@ -179,12 +179,16 @@ class SwingUITest {
             assertEquals(3, incPanel.getDisplayedRowCount());
             assertFalse(incPanel.isUpdateButtonVisible());
 
-            // Test UI search and filter
+            // Test UI combined search and filter
             incPanel.setSearchText("Ransomware");
             incPanel.searchIncident();
             assertEquals(1, incPanel.getDisplayedRowCount());
             incPanel.selectSeverityFilter("CRITICAL");
             assertEquals(1, incPanel.getDisplayedRowCount());
+            incPanel.selectStatusFilter("OPEN");
+            assertEquals(1, incPanel.getDisplayedRowCount());
+            incPanel.setSearchText("");
+            incPanel.selectSeverityFilter("ALL");
             incPanel.selectStatusFilter("OPEN");
             assertEquals(3, incPanel.getDisplayedRowCount());
 
@@ -201,7 +205,7 @@ class SwingUITest {
 
         authService.login("alice", "AlicePass!2026");
         SwingUtilities.invokeAndWait(() -> {
-            DashboardFrame dash = new DashboardFrame(dbConnection, authService.getCurrentUser(),
+            DashboardFrame dash = new DashboardFrame(authService.getCurrentUser(),
                     authService, userService, incidentService, investigationService, dashboardService, auditService);
             dash.setDialogsEnabled(false);
 
@@ -228,7 +232,7 @@ class SwingUITest {
         initContext();
         authService.login("chief", "ChiefPass!2026");
         SwingUtilities.invokeAndWait(() -> {
-            DashboardFrame dash = new DashboardFrame(dbConnection, authService.getCurrentUser(),
+            DashboardFrame dash = new DashboardFrame(authService.getCurrentUser(),
                     authService, userService, incidentService, investigationService, dashboardService, auditService);
             dash.setDialogsEnabled(false);
 

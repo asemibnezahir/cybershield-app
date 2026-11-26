@@ -47,11 +47,16 @@ class DatabaseConnectionTest {
         assertNotNull(conn);
         assertFalse(conn.isClosed());
 
-        // Verify PRAGMA foreign_keys is ON
+        // Verify PRAGMA foreign_keys is ON and PRAGMA busy_timeout is 5000
         try (Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("PRAGMA foreign_keys")) {
             assertTrue(rs.next());
             assertEquals(1, rs.getInt(1));
+        }
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA busy_timeout")) {
+            assertTrue(rs.next());
+            assertEquals(5000, rs.getInt(1));
         }
 
         // Verify all 4 required tables exist
@@ -151,5 +156,16 @@ class DatabaseConnectionTest {
         Connection reopened = dbConnection.getConnection();
         assertNotNull(reopened);
         assertFalse(reopened.isClosed());
+    }
+
+    @Test
+    void rejectsShortInitialAdminBootstrapPasswordAndRollsBack(@TempDir Path tempDir) {
+        Path dbFile = tempDir.resolve("test_bad_bootstrap.db");
+        System.setProperty("cybershield.db.url", "jdbc:sqlite:" + dbFile.toAbsolutePath());
+        System.setProperty("cybershield.init.admin.username", "sysadmin");
+        System.setProperty("cybershield.init.admin.password", "short");
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, DatabaseConnection::new);
+        assertTrue(ex.getMessage().contains("at least 8 characters"));
     }
 }

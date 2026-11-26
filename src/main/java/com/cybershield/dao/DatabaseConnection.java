@@ -7,15 +7,19 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.time.LocalDateTime;
+import java.util.function.Supplier;
 
 /**
- * Manages SQLite database connections, foreign key enforcement, and schema initialization.
+ * Manages SQLite database connections, foreign key enforcement, busy timeout,
+ * schema initialization, and shared JDBC/transaction helpers.
  */
 public class DatabaseConnection {
 
     private static final String DB_URL = "jdbc:sqlite:cybershield.db";
     private static final String DB_URL_PROPERTY = "cybershield.db.url";
+    private static final int BUSY_TIMEOUT_MS = 5000;
 
     private static final String INIT_ADMIN_USERNAME_PROP = "cybershield.init.admin.username";
     private static final String INIT_ADMIN_PASSWORD_PROP = "cybershield.init.admin.password";
@@ -28,17 +32,27 @@ public class DatabaseConnection {
 
     public DatabaseConnection() {
         this.connection = createConnection();
-        initializeDatabase();
+        try {
+            initializeDatabase();
+        } catch (RuntimeException ex) {
+            closeConnection();
+            throw ex;
+        }
     }
 
     /**
-     * Returns an active SQLite connection with foreign keys enabled, reconnecting if closed.
+     * Returns an active SQLite connection with foreign keys and busy timeout enabled.
      */
     public synchronized Connection getConnection() {
         try {
             if (connection == null || connection.isClosed()) {
                 connection = createConnection();
-                initializeDatabase();
+                try {
+                    initializeDatabase();
+                } catch (RuntimeException ex) {
+                    closeConnection();
+                    throw ex;
+                }
             }
             return connection;
         } catch (SQLException e) {
@@ -63,6 +77,94 @@ public class DatabaseConnection {
         }
     }
 
+    /**
+     * Executes an action within a transaction on {@code conn}, preserving any outer/nested transaction.
+     */
+    public static <T> T executeInTransaction(Connection conn, Supplier<T> action) {
+        if (conn == null) {
+            throw new IllegalArgumentException("Database connection cannot be null.");
+        }
+        if (action == null) {
+            throw new IllegalArgumentException("Transaction action cannot be null.");
+        }
+        boolean startedHere = beginTransactionIfNeeded(conn);
+        try {
+            T result = action.get();
+            commitIfStarted(conn, startedHere);
+            return result;
+        } catch (RuntimeException ex) {
+            rollbackIfStarted(conn, startedHere);
+            throw ex;
+        } catch (SQLException ex) {
+            rollbackIfStarted(conn, startedHere);
+            throw new IllegalStateException("Database transaction failed: " + ex.getMessage(), ex);
+        } finally {
+            restoreAutoCommit(conn, startedHere);
+        }
+    }
+
+    /**
+     * Starts a transaction only if auto-commit is currently enabled; returns true if this call owns it.
+     */
+    public static boolean beginTransactionIfNeeded(Connection conn) {
+        try {
+            boolean original = conn.getAutoCommit();
+            if (original) {
+                conn.setAutoCommit(false);
+            }
+            return original;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to start database transaction.", e);
+        }
+    }
+
+    /**
+     * Commits only if this call started the transaction.
+     */
+    public static void commitIfStarted(Connection conn, boolean startedHere) throws SQLException {
+        if (startedHere) {
+            conn.commit();
+        }
+    }
+
+    /**
+     * Rolls back only if this call started the transaction.
+     */
+    public static void rollbackIfStarted(Connection conn, boolean startedHere) {
+        if (startedHere) {
+            try {
+                conn.rollback();
+            } catch (SQLException ignored) {
+                // Preserve primary failure.
+            }
+        }
+    }
+
+    /**
+     * Restores auto-commit only if this call disabled it.
+     */
+    public static void restoreAutoCommit(Connection conn, boolean startedHere) {
+        if (startedHere) {
+            try {
+                conn.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // Best-effort restore.
+            }
+        }
+    }
+
+    static void setNullableString(PreparedStatement pstmt, int index, String value) throws SQLException {
+        if (value != null && !value.isBlank()) {
+            pstmt.setString(index, value.trim());
+        } else {
+            pstmt.setNull(index, Types.VARCHAR);
+        }
+    }
+
+    static LocalDateTime parseDateTime(String value) {
+        return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
+    }
+
     private Connection createConnection() {
         String configuredUrl = System.getProperty(DB_URL_PROPERTY);
         String targetUrl = (configuredUrl != null && !configuredUrl.isBlank()) ? configuredUrl.trim() : DB_URL;
@@ -70,6 +172,7 @@ public class DatabaseConnection {
             Connection conn = DriverManager.getConnection(targetUrl);
             try (Statement stmt = conn.createStatement()) {
                 stmt.execute("PRAGMA foreign_keys = ON");
+                stmt.execute("PRAGMA busy_timeout = " + BUSY_TIMEOUT_MS);
             }
             return conn;
         } catch (SQLException e) {
@@ -83,16 +186,10 @@ public class DatabaseConnection {
             throw new IllegalStateException("Cannot initialize database with null connection.");
         }
 
-        boolean originalAutoCommit;
-        try {
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to begin database initialization transaction.", e);
-        }
-
+        boolean startedHere = beginTransactionIfNeeded(conn);
         try (Statement stmt = conn.createStatement()) {
             stmt.execute("PRAGMA foreign_keys = ON");
+            stmt.execute("PRAGMA busy_timeout = " + BUSY_TIMEOUT_MS);
 
             stmt.execute("""
                     CREATE TABLE IF NOT EXISTS users (
@@ -174,20 +271,15 @@ public class DatabaseConnection {
 
             bootstrapInitialAdminIfConfigured(conn);
 
-            conn.commit();
+            commitIfStarted(conn, startedHere);
         } catch (SQLException e) {
-            try {
-                conn.rollback();
-            } catch (SQLException rollbackEx) {
-                e.addSuppressed(rollbackEx);
-            }
+            rollbackIfStarted(conn, startedHere);
             throw new IllegalStateException("Failed to initialize CyberShield database schema.", e);
+        } catch (RuntimeException e) {
+            rollbackIfStarted(conn, startedHere);
+            throw e;
         } finally {
-            try {
-                conn.setAutoCommit(originalAutoCommit);
-            } catch (SQLException ignored) {
-                // Keep original exception if thrown above.
-            }
+            restoreAutoCommit(conn, startedHere);
         }
     }
 

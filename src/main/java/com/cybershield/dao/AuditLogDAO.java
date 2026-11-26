@@ -49,7 +49,7 @@ public class AuditLogDAO {
         }
 
         String sql = "INSERT INTO audit_logs (user_id, action, details, timestamp) VALUES (?, ?, ?, ?)";
-        boolean originalAutoCommit = beginTransactionIfNeeded();
+        boolean startedHere = DatabaseConnection.beginTransactionIfNeeded(connection);
         try (PreparedStatement pstmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             if (log.getUserId() > 0) {
                 pstmt.setInt(1, log.getUserId());
@@ -57,11 +57,7 @@ public class AuditLogDAO {
                 pstmt.setNull(1, Types.INTEGER);
             }
             pstmt.setString(2, log.getAction().trim());
-            if (log.getDetails() != null && !log.getDetails().isBlank()) {
-                pstmt.setString(3, log.getDetails().trim());
-            } else {
-                pstmt.setNull(3, Types.VARCHAR);
-            }
+            DatabaseConnection.setNullableString(pstmt, 3, log.getDetails());
             LocalDateTime ts = (log.getTimestamp() != null) ? log.getTimestamp() : LocalDateTime.now();
             pstmt.setString(4, ts.toString());
 
@@ -72,16 +68,16 @@ public class AuditLogDAO {
                         log.assignGeneratedId(keys.getInt(1));
                     }
                 }
-                commitIfStarted(originalAutoCommit);
+                DatabaseConnection.commitIfStarted(connection, startedHere);
                 return true;
             }
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             return false;
         } catch (SQLException e) {
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             throw new IllegalStateException("Failed to save audit log: " + e.getMessage(), e);
         } finally {
-            restoreAutoCommit(originalAutoCommit);
+            DatabaseConnection.restoreAutoCommit(connection, startedHere);
         }
     }
 
@@ -120,7 +116,7 @@ public class AuditLogDAO {
         int userId = rs.getInt("user_id");
         String action = rs.getString("action");
         String details = rs.getString("details");
-        LocalDateTime timestamp = parseDateTime(rs.getString("timestamp"));
+        LocalDateTime timestamp = DatabaseConnection.parseDateTime(rs.getString("timestamp"));
         return new AuditLog(logId, userId, action, details, timestamp);
     }
 
@@ -136,48 +132,6 @@ public class AuditLogDAO {
             return logs;
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to query audit logs: " + e.getMessage(), e);
-        }
-    }
-
-    private static LocalDateTime parseDateTime(String value) {
-        return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
-    }
-
-    private boolean beginTransactionIfNeeded() {
-        try {
-            boolean original = connection.getAutoCommit();
-            if (original) {
-                connection.setAutoCommit(false);
-            }
-            return original;
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to start database transaction.", e);
-        }
-    }
-
-    private void commitIfStarted(boolean originalAutoCommit) throws SQLException {
-        if (originalAutoCommit) {
-            connection.commit();
-        }
-    }
-
-    private void rollbackIfStarted(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.rollback();
-            } catch (SQLException ignored) {
-                // Preserve primary failure.
-            }
-        }
-    }
-
-    private void restoreAutoCommit(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.setAutoCommit(true);
-            } catch (SQLException ignored) {
-                // Best-effort restore.
-            }
         }
     }
 

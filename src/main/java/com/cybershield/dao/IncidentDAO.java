@@ -71,7 +71,7 @@ public class IncidentDAO {
                     access_type, target_resource, attempted_by
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
-        boolean originalAutoCommit = beginTransactionIfNeeded();
+        boolean startedHere = DatabaseConnection.beginTransactionIfNeeded(connection);
         try (PreparedStatement pstmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             bindIncidentInsert(pstmt, incident, reportedByUserId);
             int affected = pstmt.executeUpdate();
@@ -81,16 +81,16 @@ public class IncidentDAO {
                         incident.assignGeneratedId(keys.getInt(1));
                     }
                 }
-                commitIfStarted(originalAutoCommit);
+                DatabaseConnection.commitIfStarted(connection, startedHere);
                 return true;
             }
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             return false;
         } catch (SQLException e) {
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             throw new IllegalStateException("Failed to save incident: " + e.getMessage(), e);
         } finally {
-            restoreAutoCommit(originalAutoCommit);
+            DatabaseConnection.restoreAutoCommit(connection, startedHere);
         }
     }
 
@@ -203,7 +203,7 @@ public class IncidentDAO {
         String description = rs.getString("description");
         IncidentStatus status = IncidentStatus.valueOf(rs.getString("status"));
         Severity severity = Severity.valueOf(rs.getString("severity"));
-        LocalDateTime reportedAt = parseDateTime(rs.getString("reported_at"));
+        LocalDateTime reportedAt = DatabaseConnection.parseDateTime(rs.getString("reported_at"));
         String sourceAddress = rs.getString("source_address");
         String affectedAsset = rs.getString("affected_asset");
         int riskScore = rs.getInt("risk_score");
@@ -254,8 +254,8 @@ public class IncidentDAO {
             LocalDateTime reportedAt = (incident.getReportedAt() != null) ? incident.getReportedAt() : LocalDateTime.now();
             pstmt.setString(idx++, reportedAt.toString());
         }
-        setNullableString(pstmt, idx++, incident.getSourceAddress());
-        setNullableString(pstmt, idx++, incident.getAffectedAsset());
+        DatabaseConnection.setNullableString(pstmt, idx++, incident.getSourceAddress());
+        DatabaseConnection.setNullableString(pstmt, idx++, incident.getAffectedAsset());
         pstmt.setInt(idx++, incident.getRiskScore());
         return idx;
     }
@@ -263,27 +263,27 @@ public class IncidentDAO {
     private int bindSubtypeFields(PreparedStatement pstmt, Incident incident, int startIdx) throws SQLException {
         int idx = startIdx;
         if (incident instanceof PhishingIncident phishing) {
-            setNullableString(pstmt, idx++, phishing.getSenderEmail());
-            setNullableString(pstmt, idx++, phishing.getSuspiciousUrl());
-            setNullableString(pstmt, idx++, phishing.getEmailSubject());
+            DatabaseConnection.setNullableString(pstmt, idx++, phishing.getSenderEmail());
+            DatabaseConnection.setNullableString(pstmt, idx++, phishing.getSuspiciousUrl());
+            DatabaseConnection.setNullableString(pstmt, idx++, phishing.getEmailSubject());
         } else {
             setNullVarchars(pstmt, idx, 3);
             idx += 3;
         }
 
         if (incident instanceof MalwareIncident malware) {
-            setNullableString(pstmt, idx++, malware.getMalwareName());
-            setNullableString(pstmt, idx++, malware.getMalwareType());
-            setNullableString(pstmt, idx++, malware.getInfectedFilePath());
+            DatabaseConnection.setNullableString(pstmt, idx++, malware.getMalwareName());
+            DatabaseConnection.setNullableString(pstmt, idx++, malware.getMalwareType());
+            DatabaseConnection.setNullableString(pstmt, idx++, malware.getInfectedFilePath());
         } else {
             setNullVarchars(pstmt, idx, 3);
             idx += 3;
         }
 
         if (incident instanceof UnauthorizedAccessIncident unauth) {
-            setNullableString(pstmt, idx++, unauth.getAccessType());
-            setNullableString(pstmt, idx++, unauth.getTargetResource());
-            setNullableString(pstmt, idx++, unauth.getAttemptedBy());
+            DatabaseConnection.setNullableString(pstmt, idx++, unauth.getAccessType());
+            DatabaseConnection.setNullableString(pstmt, idx++, unauth.getTargetResource());
+            DatabaseConnection.setNullableString(pstmt, idx++, unauth.getAttemptedBy());
         } else {
             setNullVarchars(pstmt, idx, 3);
             idx += 3;
@@ -321,59 +321,9 @@ public class IncidentDAO {
         }
     }
 
-    private static void setNullableString(PreparedStatement pstmt, int index, String value) throws SQLException {
-        if (value != null && !value.isBlank()) {
-            pstmt.setString(index, value.trim());
-        } else {
-            pstmt.setNull(index, Types.VARCHAR);
-        }
-    }
-
     private static void setNullVarchars(PreparedStatement pstmt, int startIndex, int count) throws SQLException {
         for (int i = 0; i < count; i++) {
             pstmt.setNull(startIndex + i, Types.VARCHAR);
-        }
-    }
-
-    private static LocalDateTime parseDateTime(String value) {
-        return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
-    }
-
-    private boolean beginTransactionIfNeeded() {
-        try {
-            boolean original = connection.getAutoCommit();
-            if (original) {
-                connection.setAutoCommit(false);
-            }
-            return original;
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to start database transaction.", e);
-        }
-    }
-
-    private void commitIfStarted(boolean originalAutoCommit) throws SQLException {
-        if (originalAutoCommit) {
-            connection.commit();
-        }
-    }
-
-    private void rollbackIfStarted(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.rollback();
-            } catch (SQLException ignored) {
-                // Preserve primary failure.
-            }
-        }
-    }
-
-    private void restoreAutoCommit(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.setAutoCommit(true);
-            } catch (SQLException ignored) {
-                // Best-effort restore.
-            }
         }
     }
 

@@ -46,7 +46,7 @@ public class InvestigationDAO {
                 INSERT INTO investigations (incident_id, analyst_id, findings, notes, started_at, completed_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """;
-        boolean originalAutoCommit = beginTransactionIfNeeded();
+        boolean startedHere = DatabaseConnection.beginTransactionIfNeeded(connection);
         try (PreparedStatement pstmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             pstmt.setInt(1, inv.getIncidentId());
             pstmt.setInt(2, inv.getAnalystId());
@@ -67,16 +67,16 @@ public class InvestigationDAO {
                         inv.assignGeneratedId(keys.getInt(1));
                     }
                 }
-                commitIfStarted(originalAutoCommit);
+                DatabaseConnection.commitIfStarted(connection, startedHere);
                 return true;
             }
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             return false;
         } catch (SQLException e) {
-            rollbackIfStarted(originalAutoCommit);
+            DatabaseConnection.rollbackIfStarted(connection, startedHere);
             throw new IllegalStateException("Failed to save investigation: " + e.getMessage(), e);
         } finally {
-            restoreAutoCommit(originalAutoCommit);
+            DatabaseConnection.restoreAutoCommit(connection, startedHere);
         }
     }
 
@@ -163,6 +163,13 @@ public class InvestigationDAO {
         }
     }
 
+    /**
+     * Exposes the shared connection inside com.cybershield package boundary for atomic transactions.
+     */
+    public Connection getConnection() {
+        return connection;
+    }
+
     private Investigation mapResultSet(ResultSet rs) throws SQLException {
         return new Investigation(
                 rs.getInt("investigation_id"),
@@ -170,8 +177,8 @@ public class InvestigationDAO {
                 rs.getInt("analyst_id"),
                 rs.getString("findings"),
                 rs.getString("notes"),
-                parseDateTime(rs.getString("started_at")),
-                parseDateTime(rs.getString("completed_at")));
+                DatabaseConnection.parseDateTime(rs.getString("started_at")),
+                DatabaseConnection.parseDateTime(rs.getString("completed_at")));
     }
 
     private void validateInvestigation(Investigation inv) {
@@ -183,48 +190,6 @@ public class InvestigationDAO {
         }
         if (inv.getAnalystId() <= 0) {
             throw new IllegalArgumentException("Investigation analystId must be positive.");
-        }
-    }
-
-    private static LocalDateTime parseDateTime(String value) {
-        return (value != null && !value.isBlank()) ? LocalDateTime.parse(value) : null;
-    }
-
-    private boolean beginTransactionIfNeeded() {
-        try {
-            boolean original = connection.getAutoCommit();
-            if (original) {
-                connection.setAutoCommit(false);
-            }
-            return original;
-        } catch (SQLException e) {
-            throw new IllegalStateException("Failed to start database transaction.", e);
-        }
-    }
-
-    private void commitIfStarted(boolean originalAutoCommit) throws SQLException {
-        if (originalAutoCommit) {
-            connection.commit();
-        }
-    }
-
-    private void rollbackIfStarted(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.rollback();
-            } catch (SQLException ignored) {
-                // Preserve primary failure.
-            }
-        }
-    }
-
-    private void restoreAutoCommit(boolean originalAutoCommit) {
-        if (originalAutoCommit) {
-            try {
-                connection.setAutoCommit(true);
-            } catch (SQLException ignored) {
-                // Best-effort restore.
-            }
         }
     }
 }
